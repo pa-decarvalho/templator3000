@@ -17,5 +17,7 @@ else
   archive=dist/tpl3k-$target.tar.gz
   tar -czf "$archive" -C "$(dirname "$bin")" tpl3k
 fi
-(cd dist && { sha256sum "${archive#dist/}" 2>/dev/null || shasum -a 256 "${archive#dist/}"; } > "${archive#dist/}.sha256")
+# "<hash>  <name>" on every platform (Git Bash's sha256sum would write "*<name>").
+hash=$({ sha256sum || shasum -a 256; } < "$archive" 2>/dev/null | cut -d' ' -f1)
+echo "$hash  ${archive#dist/}" > "$archive.sha256"
 echo "$archive"
