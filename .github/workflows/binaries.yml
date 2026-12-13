@@ -27,7 +27,7 @@ jobs:
           - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
           - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
           - { target: aarch64-apple-darwin, os: macos-latest }
-          - { target: x86_64-apple-darwin, os: macos-latest, cross: true }
+          - { target: x86_64-apple-darwin, os: macos-latest }
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -46,27 +46,12 @@ jobs:
           install_args: rust
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
-      - run: |
-          rustup target add "$TARGET"
-          cargo build --release --locked --target "$TARGET"
-      - if: ${{ !matrix.cross }}
-        run: target/"$TARGET"/release/tpl3k --version
-      - name: Package
-        run: |
-          cd target/"$TARGET"/release
-          if [ "$RUNNER_OS" = Windows ]; then
-            archive=tpl3k-$TARGET.zip
-            7z a -tzip "$archive" tpl3k.exe
-          else
-            archive=tpl3k-$TARGET.tar.gz
-            tar -czf "$archive" tpl3k
-          fi
-          sha256sum "$archive" > "$archive.sha256" 2>/dev/null || shasum -a 256 "$archive" > "$archive.sha256"
+      - run: mise run cargo:build
       - if: inputs.tag != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tpl3k-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/tpl3k-${{ matrix.target }}.*
+          path: dist/
 
   # Apart from the builds: only this job can write to the repository.
   upload:
@@ -77,10 +62,18 @@ jobs:
     permissions:
       contents: write # gh release upload
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install: false # gh is on the runner
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          path: dist
           merge-multiple: true
-      - run: gh release upload "$TAG" tpl3k-* --clobber --repo "$GITHUB_REPOSITORY"
+      - run: mise run gh:publish
         env:
           TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}

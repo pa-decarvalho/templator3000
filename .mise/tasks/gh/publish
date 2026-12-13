@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Uploads dist/ (cargo:build's archives) to the GitHub release $TAG"
+set -euo pipefail
+: "${TAG:?the release tag, X.Y.Z}"
+gh release upload "$TAG" dist/* --clobber
