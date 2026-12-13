@@ -4,7 +4,8 @@
 use crate::Error;
 use crate::model::{Layer, LockLayer, Question, QuestionType, TemplateSpec};
 
-/// What a Git layer asks for.
+/// What a Git layer asks for. The lock's `resolved_version` keeps the tag, the branch or the
+/// rev it resolved.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Wanted<'a> {
     /// A tag name or a semver range; `None`: the highest version tag, else the default branch.
@@ -28,19 +29,22 @@ pub fn wanted(layer: &Layer) -> Result<Wanted<'_>, Error> {
 /// The tag `constraint` picks among `tags`: the tag of that name (`v` prefix optional), else
 /// the highest `[v]X.Y.Z` tag in the semver range. `None` constraint: the highest release.
 /// `Ok(None)`: no constraint and no version tag.
-pub fn pick_tag(
+pub fn pick_tag<'a>(
     src: &str,
-    constraint: Option<&str>,
-    tags: &[String],
+    constraint: Option<&'a str>,
+    tags: &'a [String],
 ) -> Result<Option<String>, Error> {
+    let bare = |s: &'a str| s.strip_prefix('v').unwrap_or(s);
     if let Some(c) = constraint
-        && let Some(tag) = tags
-            .iter()
-            .find(|t| *t == c || t.strip_prefix('v') == Some(c))
+        && let Some(tag) = tags.iter().find(|t| *t == c || bare(t) == bare(c))
     {
         return Ok(Some(tag.clone()));
     }
     let req = match constraint {
+        // A bare version is that version only, not `^X.Y.Z` as semver reads it.
+        Some(c) if semver::Version::parse(bare(c)).is_ok() => {
+            semver::VersionReq::parse(&format!("={}", bare(c))).expect("a version")
+        }
         Some(c) => semver::VersionReq::parse(c).map_err(|e| {
             version_error(src, &format!("{c:?} is no tag and no semver range: {e}"))
         })?,
@@ -48,12 +52,7 @@ pub fn pick_tag(
     };
     let best = tags
         .iter()
-        .filter_map(|t| {
-            Some((
-                semver::Version::parse(t.strip_prefix('v').unwrap_or(t)).ok()?,
-                t,
-            ))
-        })
+        .filter_map(|t| Some((semver::Version::parse(bare(t)).ok()?, t)))
         .filter(|(v, _)| req.matches(v))
         .max();
     match (best, constraint) {
@@ -66,18 +65,21 @@ pub fn pick_tag(
 /// Whether the locked revision still answers what the layer asks: then sync keeps it, and
 /// only `upgrade` moves it.
 pub fn still_locked(layer: &Layer, locked: &LockLayer) -> bool {
-    let (Some(commit), true) = (&locked.commit, locked.src == layer.src) else {
+    if locked.commit.is_none() || locked.src != layer.src {
         return false;
-    };
+    }
     let tag = locked.resolved_version.as_deref();
     match wanted(layer) {
-        Ok(Wanted::Tag(None)) => true,
+        // The default branch, or a release tag: not what a branch or rev resolved to.
+        Ok(Wanted::Tag(None)) => {
+            tag.is_none_or(|t| semver::Version::parse(t.strip_prefix('v').unwrap_or(t)).is_ok())
+        }
         Ok(Wanted::Tag(Some(c))) => tag.is_some_and(|t| {
             let t = [t.to_owned()];
             pick_tag(&layer.src, Some(c), &t).is_ok_and(|picked| picked.is_some())
         }),
         Ok(Wanted::Branch(b)) => tag == Some(b),
-        Ok(Wanted::Rev(r)) => commit.starts_with(r),
+        Ok(Wanted::Rev(r)) => tag == Some(r),
         Err(_) => false,
     }
 }
@@ -271,6 +273,15 @@ default = ["a"]
             Err(Error::LayerVersion { .. })
         ));
         assert_eq!(pick_tag("t", None, &["main".into()]).unwrap(), None);
+        assert!(
+            matches!(pick(Some("1.1.0")), Err(Error::LayerVersion { .. })),
+            "not ^1.1.0"
+        );
+        let plain = ["1.0.0".to_owned()];
+        assert_eq!(
+            pick_tag("t", Some("v1.0.0"), &plain).unwrap().as_deref(),
+            Some("1.0.0")
+        );
 
         assert_eq!(wanted(&layer("")).unwrap(), Wanted::Tag(None));
         assert_eq!(
@@ -306,8 +317,22 @@ default = ["a"]
             &layer("branch = \"dev\""),
             &locked(Some("main"))
         ));
-        assert!(still_locked(&layer("rev = \"9f2c\""), &locked(None)));
-        assert!(!still_locked(&layer("rev = \"abcd\""), &locked(None)));
+        assert!(still_locked(
+            &layer("rev = \"9f2c\""),
+            &locked(Some("9f2c"))
+        ));
+        assert!(!still_locked(
+            &layer("rev = \"abcd\""),
+            &locked(Some("9f2c"))
+        ));
+        assert!(
+            !still_locked(&layer(""), &locked(Some("main"))),
+            "branch removed"
+        );
+        assert!(!still_locked(
+            &layer("version = \"1.1.0\""),
+            &locked(Some("v1.4.0"))
+        ));
         let mut moved = locked(None);
         moved.src = "git+https://h/other.git".into();
         assert!(!still_locked(&layer(""), &moved));

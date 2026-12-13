@@ -82,7 +82,8 @@ pub fn read_local(
     Ok(local)
 }
 
-/// Renders the manifest's layer and plans against the lock and the project. Writes nothing.
+/// Renders the manifest's layer and plans against the lock and the project. Writes nothing in
+/// the project; a Git layer may fetch into `.tpl3k/git/`.
 pub fn prepare(
     manifest_path: &Path,
     git: Git,
@@ -105,7 +106,7 @@ pub fn prepare(
         Some(layer) => {
             let locked = old.layers.iter().find(|l| l.name == layer.name());
             let (version, commit, (spec, files)) = if is_git(&layer.src) {
-                let repo = git.repo(&root, &layer.src);
+                let repo = git.repo(&root, &layer.src)?;
                 // The lock pins the revision; only a change in the manifest or `upgrade`
                 // moves it.
                 let (version, commit) = match locked.filter(|l| resolve::still_locked(layer, l)) {
@@ -178,7 +179,7 @@ pub fn prepare(
         && old.files.values().any(|f| !bases.contains_key(&f.hash))
     {
         let rebuilt = (|| -> Result<Tree> {
-            let repo = git.repo(&root, &locked.src);
+            let repo = git.repo(&root, &locked.src)?;
             if !repo.has(commit) {
                 repo.fetch()?;
             }

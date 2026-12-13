@@ -107,6 +107,20 @@ fn syncs_from_a_git_template() {
     assert!(out.contains("merge     hello.txt"), "{out}");
     assert_eq!(read(&project, "hello.txt"), "hi\n-\n-\nv1.2\n");
 
+    // A relative source is read from the manifest's folder; a fetch made by check alone
+    // leaves the folder ignored by Git.
+    fs::remove_dir_all(project.join(".tpl3k")).unwrap();
+    manifest(&project, "../tpl", "^1.2");
+    tpl3k(dir.path(), &["--manifest", "project/tpl3k.toml", "sync"], 0);
+    fs::remove_dir_all(project.join(".tpl3k")).unwrap();
+    let out = tpl3k(
+        dir.path(),
+        &["--manifest", "project/tpl3k.toml", "check"],
+        0,
+    );
+    assert_eq!(out, "In line with the templates.\n");
+    assert_eq!(read(&project, ".tpl3k/.gitignore"), "*\n");
+
     // --offline: nothing to fetch from.
     fs::remove_dir_all(project.join(".tpl3k")).unwrap();
     tpl3k(&project, &["--offline", "sync"], 1);

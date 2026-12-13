@@ -110,9 +110,12 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - `src = "git+<url>"` (any URL or path `git` takes; `https://…` and
   `ssh://…` work without the prefix). The `git` command does the work: its
   SSH keys and credential helpers apply.
-- What the layer asks for: `version` (a tag, `v` prefix optional, else a
-  semver range against the `[v]X.Y.Z` tags), `branch` or `rev`, one of the
-  three. No constraint: the highest release tag, else the default branch.
+- What the layer asks for: `version` (a tag, `v` prefix optional either
+  way, else a semver range against the `[v]X.Y.Z` tags; a bare `X.Y.Z` is
+  that version only, not `^X.Y.Z`), `branch` or `rev`, one of the three. No
+  constraint: the highest release tag, else the default branch.
+- A relative source is read from the manifest's folder. Messages never show
+  credentials written in a URL.
 - The lock pins it (`resolved_version`, `commit`): `sync` keeps the locked
   commit while it answers the manifest, and fetches only when the manifest
   asks for something else or the commit is missing. Moving within the range
