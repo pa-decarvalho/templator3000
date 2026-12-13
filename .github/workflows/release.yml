@@ -1,6 +1,6 @@
 ---
-# Runs on pushes to main: mise run release (Releasaurus, releasaurus.toml), then the
-# binaries of a new release (publish.yml).
+# Runs on pushes to main: mise run release (Releasaurus, releasaurus.toml). Its tag starts
+# publish.yml.
 name: Release
 
 on:
@@ -24,38 +24,12 @@ jobs:
     env:
       RELEASAURUS_FORGE: github
       RELEASAURUS_REPO: ${{ github.server_url }}/${{ github.repository }}
-      # Optional bot token: a release PR opened with the workflow token starts no workflow, so
-      # its lint and test checks never run.
+      # Bot token: what the workflow token creates starts no workflow, so without it the
+      # release PR's lint and test never run, nor publish.yml on the new tag.
       RELEASAURUS_GITHUB_TOKEN: ${{ secrets.RELEASAURUS_GITHUB_TOKEN || github.token }}
-    outputs:
-      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: true  # releasaurus's git operations
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - run: mise run release
-      # The latest release, while it lacks binaries: the one just published, or one whose run
-      # failed, was superseded (it may tag an older commit than this one) or uploaded only
-      # some. Also after release-pr failed, the release being already out. 10 assets: the 5
-      # targets of publish.yml, each with its .sha256.
-      - id: tag
-        if: ${{ !cancelled() }}
-        run: |
-          if ! tag=$(gh release view --json tagName,assets \
-            -q 'select(.assets | length < 10) | .tagName' 2>&1); then
-            [[ $tag == *"release not found"* ]] || { echo "$tag"; exit 1; }
-            tag=
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-  publish:
-    needs: release
-    if: ${{ !cancelled() && needs.release.outputs.tag != '' }}
-    uses: ./.github/workflows/publish.yml
-    with:
-      tag: ${{ needs.release.outputs.tag }}
-    permissions:
-      contents: write
