@@ -54,6 +54,9 @@ pub struct LockFile {
     /// Deleted locally: kept deleted, never written again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deleted: bool,
+    /// Written with conflict markers (or a `.tpl3k-new` file) and not resolved yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub conflict: bool,
 }
 
 impl Lock {

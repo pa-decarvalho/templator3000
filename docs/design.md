@@ -59,21 +59,29 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 
 - `tpl3k.lock` (written by the tool, committed) holds what the last sync
   applied: each layer with its answers (defaults included), each generated
-  file with its owner, strategy, source path and the hash of the content
-  written. That hash is the base of the next sync.
+  file with its owner, strategy, source path, the hash of the template's
+  rendering (the base of the next sync) and whether a conflict is open.
+- The base's content is kept in the user's cache (`~/.cache/tpl3k/blobs/`,
+  `TPL3K_CACHE_DIR`), named by its hash: see the decision below.
 - Per file, base (lock), target (new rendering) and local:
 
   | Case | Action |
   | --- | --- |
   | new, no local file | write |
   | new, local file equal | track it |
-  | new, local file different | conflict, local kept (`create-only`: tracked as is; `overwrite`: replaced) |
+  | new, local file different | merged with an empty base: conflict markers (`create-only`: tracked as is; `overwrite`: replaced) |
   | local = base | write the target |
   | target = base, or local = target | nothing |
-  | changed on both sides | conflict, local kept, base kept (merge: #8); `overwrite` writes |
-  | deleted locally | kept deleted, said once |
+  | changed on both sides | 3-way merge; `overwrite` writes |
+  | deleted locally | kept deleted, said once; `sync --restore <path>` writes it again |
   | no longer rendered | deleted if local = base, else kept and no longer tracked |
 
+- The merge (`diffy`, the same output as `git merge-file`) works on LF line
+  endings and gives back the local file's (CRLF or LF). Overlapping changes
+  are written between `<<<<<<< local` and `>>>>>>> template` markers. A
+  binary file changed on both sides is kept; the template's version goes to
+  `<file>.tpl3k-new`. Either way the conflict stays open in the lock, and
+  `sync` exits with code `2`.
 - Strategies: `merge` (default), `overwrite`, `create-only` (written once,
   never updated nor deleted), `ignore`. The template sets them per source
   file; the project's `[files."<glob>"]` rules win, the last match first.
@@ -87,6 +95,20 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - One local layer for now: several layers come with #10, Git sources with #9.
 
 ## Decisions
+
+### The merge base lives in a cache (#8)
+
+The lock keeps only the base's hash; its content is stored in the user's
+cache at each sync, as `<hash>` under `blobs/`.
+
+- Rendering the locked commit again with the locked answers, as first
+  planned, needs a Git source: a local folder template has no history, its
+  old version is gone. The cache works for both.
+- Missing base (another machine, cache cleared): the file is merged with an
+  empty base, so every difference is a conflict to sort once. A Git source
+  will rebuild it from the locked commit instead (#9).
+- Rejected: storing the bases in the project (`.tpl3k/base/`), every
+  generated file twice in the repository for a rare case.
 
 ### Template manifest in TOML (#3)
 

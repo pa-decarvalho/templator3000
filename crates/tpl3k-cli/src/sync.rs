@@ -8,12 +8,18 @@ use std::path::{Path, PathBuf};
 
 use miette::{IntoDiagnostic, Result, WrapErr, bail};
 use tpl3k_core::model::{Lock, LockLayer, ManifestFile};
-use tpl3k_core::plan::{self, Action, Plan, Target};
+use tpl3k_core::plan::{self, Action, Inputs, Plan, Target};
 use tpl3k_core::{render, resolve};
 
 use crate::template;
 
-pub fn sync(manifest_path: &Path, dry_run: bool, no_input: bool) -> Result<()> {
+/// Returns whether conflicts were written. `restore`: a path relative to the project root.
+pub fn sync(
+    manifest_path: &Path,
+    dry_run: bool,
+    no_input: bool,
+    restore: Option<&str>,
+) -> Result<bool> {
     let text = fs::read_to_string(manifest_path)
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot read {}", manifest_path.display()))?;
@@ -90,11 +96,23 @@ pub fn sync(manifest_path: &Path, dry_run: bool, no_input: bool) -> Result<()> {
             local.insert(path, content);
         }
     }
-    let plan = plan::plan(target, &manifest.manifest().files, &old, &local)?;
+    let cache = cache_dir()?;
+    let mut bases = BTreeMap::new();
+    for base in old.files.values() {
+        if let Ok(content) = fs::read(cache.join(blob_name(&base.hash))) {
+            bases.insert(base.hash.clone(), content);
+        }
+    }
+    let inputs = Inputs {
+        local: &local,
+        bases: &bases,
+        restore,
+    };
+    let plan = plan::plan(target, &manifest.manifest().files, &old, inputs)?;
     print(&plan);
     if dry_run {
         println!("Dry run: nothing written.");
-        return Ok(());
+        return Ok(false);
     }
 
     // Answers given at a prompt go to the manifest, so the next sync does not ask again.
@@ -107,13 +125,41 @@ pub fn sync(manifest_path: &Path, dry_run: bool, no_input: bool) -> Result<()> {
         write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
     }
     apply(&root, &plan)?;
+    // The renderings are the bases of the next sync.
+    if let Some((_, tree, _, _)) = &rendered {
+        for entry in tree.values() {
+            let blob = cache.join(blob_name(&plan::hash(&entry.content)));
+            if !blob.exists() {
+                write_atomic(&blob, &entry.content, false)?;
+            }
+        }
+    }
     let lock_text = plan.lock.to_string();
     let empty = plan.lock.layers.is_empty() && plan.lock.files.is_empty();
     if old_text.as_deref() != Some(lock_text.as_str()) && !(old_text.is_none() && empty) {
         // Last: an interrupted sync can be run again.
         write_atomic(&lock_path, lock_text.as_bytes(), false)?;
     }
-    Ok(())
+    if plan.has_conflicts() {
+        println!("Conflicts written: fix the files, then run `tpl3k resolve <path>` (#8).");
+    }
+    Ok(plan.has_conflicts())
+}
+
+/// `TPL3K_CACHE_DIR`, else the user's cache folder (`~/.cache/tpl3k` on Linux).
+fn cache_dir() -> Result<PathBuf> {
+    let dir = match std::env::var_os("TPL3K_CACHE_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => directories::ProjectDirs::from("", "", "tpl3k")
+            .ok_or_else(|| miette::miette!("no home folder for the cache: set TPL3K_CACHE_DIR"))?
+            .cache_dir()
+            .to_path_buf(),
+    };
+    Ok(dir.join("blobs"))
+}
+
+fn blob_name(hash: &str) -> &str {
+    hash.strip_prefix("sha256:").unwrap_or(hash)
 }
 
 fn print(plan: &Plan) {
@@ -128,8 +174,9 @@ fn print(plan: &Plan) {
                 ..
             } => println!("write     {path}"),
             Action::Write { path, .. } => println!("overwrite {path} (local changes replaced)"),
+            Action::Merge { path, .. } => println!("merge     {path}"),
             Action::Delete { path } => println!("delete    {path}"),
-            Action::Conflict { path, reason } => println!("conflict  {path}: {reason}"),
+            Action::Conflict { path, reason, .. } => println!("conflict  {path}: {reason}"),
             Action::Skip { path, reason } => println!("keep      {path}: {reason}"),
         }
     }
@@ -143,9 +190,16 @@ fn apply(root: &Path, plan: &Plan) -> Result<()> {
                 content,
                 executable,
                 ..
+            }
+            | Action::Conflict {
+                path,
+                content,
+                executable,
+                ..
             } => {
                 write_atomic(&root.join(path), content, *executable)?;
             }
+            Action::Merge { path, content } => write_atomic(&root.join(path), content, false)?,
             Action::Delete { path } => {
                 let file = root.join(path);
                 fs::remove_file(&file)
@@ -157,7 +211,7 @@ fn apply(root: &Path, plan: &Plan) -> Result<()> {
                     dir = d.parent();
                 }
             }
-            Action::Conflict { .. } | Action::Skip { .. } => {}
+            Action::Skip { .. } => {}
         }
     }
     Ok(())

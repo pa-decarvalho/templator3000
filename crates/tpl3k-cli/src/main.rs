@@ -2,6 +2,7 @@ mod sync;
 mod template;
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use clap::{ColorChoice, Parser, Subcommand, ValueEnum};
 use miette::{IntoDiagnostic, Result, WrapErr, bail, miette};
@@ -71,7 +72,7 @@ enum Command {
         layer: Option<String>,
         /// Recreate a generated file deleted locally
         #[arg(long)]
-        restore: Option<PathBuf>,
+        restore: Option<String>,
     },
     /// List the layers that have a newer version
     Outdated,
@@ -94,8 +95,14 @@ enum Command {
     Render { src: PathBuf, dest: PathBuf },
 }
 
-fn main() -> Result<()> {
-    let cli = Cli::parse();
+/// Exit codes: 0 success, 1 error, 2 conflicts written.
+fn main() -> Result<ExitCode> {
+    let conflicts = run(Cli::parse())?;
+    Ok(ExitCode::from(if conflicts { 2 } else { 0 }))
+}
+
+/// Returns whether conflicts were written.
+fn run(cli: Cli) -> Result<bool> {
     match cli.command {
         Command::Init { src, adopt } => {
             if adopt {
@@ -103,15 +110,15 @@ fn main() -> Result<()> {
             }
             let src = src.map(|s| relative_to_manifest(&cli.manifest, s));
             init(&cli.manifest, src.as_deref())?;
-            if src.is_some() {
-                sync::sync(&cli.manifest, false, false).map_err(|e| {
-                    let path = cli.manifest.display();
-                    e.wrap_err(format!("{path} was created: fix it, then run `tpl3k sync`"))
-                })?;
+            if src.is_none() {
+                return Ok(false);
             }
-            Ok(())
+            sync::sync(&cli.manifest, false, false, None).map_err(|e| {
+                let path = cli.manifest.display();
+                e.wrap_err(format!("{path} was created: fix it, then run `tpl3k sync`"))
+            })
         }
-        Command::Render { src, dest } => render(&src, &dest),
+        Command::Render { src, dest } => render(&src, &dest).map(|()| false),
         Command::Sync {
             dry_run,
             no_input,
@@ -121,10 +128,8 @@ fn main() -> Result<()> {
             if layer.is_some() {
                 bail!("sync --layer is not implemented yet (#10)");
             }
-            if restore.is_some() {
-                bail!("sync --restore is not implemented yet (#8)");
-            }
-            sync::sync(&cli.manifest, dry_run, no_input)
+            let restore = restore.map(|p| p.replace('\\', "/"));
+            sync::sync(&cli.manifest, dry_run, no_input, restore.as_deref())
         }
         Command::Diff { .. } | Command::Status | Command::Resolve { .. } | Command::Check => {
             todo_in(8)
@@ -177,6 +182,6 @@ fn relative_to_manifest(manifest: &Path, src: String) -> String {
     rel.to_string_lossy().replace('\\', "/")
 }
 
-fn todo_in(issue: u32) -> Result<()> {
+fn todo_in(issue: u32) -> Result<bool> {
     Err(miette!("not implemented yet (#{issue})"))
 }

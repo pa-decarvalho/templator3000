@@ -88,4 +88,11 @@ pub enum Error {
         #[source]
         source: globset::Error,
     },
+
+    #[error("{0} is not a generated file deleted locally: nothing to restore")]
+    #[diagnostic(
+        code(tpl3k::sync::restore),
+        help("tpl3k status lists the generated files")
+    )]
+    NothingToRestore(String),
 }

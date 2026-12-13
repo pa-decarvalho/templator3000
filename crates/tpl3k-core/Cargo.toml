@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+diffy = "0.5.2"
 globset = "0.4.22"
 indexmap = { version = "2.15.0", features = ["serde"] }
 miette = "7.6.0"
