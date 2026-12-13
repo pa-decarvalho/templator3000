@@ -159,13 +159,17 @@ The project is templator3000; its command, and the crate that holds it, is
 ### Distribution (#2)
 
 From the first release: binaries for Linux, macOS and Windows on the GitHub
-releases, installed with mise (`github:pa-decarvalho/templator3000`), and the
-`tpl3k` crate on crates.io (which also holds the name). The work is in #11.
+releases, installed with mise (`github:pa-decarvalho/templator3000`), the
+`tpl3k` crate on crates.io (which also holds the name), and wheels on PyPI.
+The work is in #11.
 
 - crates.io refuses path-only dependencies: `tpl3k-core` is published
   too, and `tpl3k` depends on it with a `version`.
-- Later, only when someone asks: a Homebrew tap, an aqua registry entry.
-- Not planned: PyPI, npm, Linux distribution packages.
+- PyPI as uv and ruff: maturin with `bindings = "bin"` wraps the binary in
+  one wheel per platform, no Python code. Copier's users already have pip,
+  pipx or uv: `uvx tpl3k` runs it with nothing else to install.
+- Later, only when someone asks (#31): a Homebrew tap, an aqua registry
+  entry, install scripts, npm, winget, scoop, conda-forge, Docker.
 
 ### The merge base lives in a cache (#8)
 
