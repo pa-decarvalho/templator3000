@@ -194,7 +194,7 @@ Un cache local (`directories` → `~/.cache/tpl3k/`) garde les clones et les ren
 | `tpl3k check` | Code retour non nul en cas de dérive ou de conflit ouvert (pour la CI) | rien |
 | `tpl3k render <src> <dest>` | Rendu brut d'un template, sans manifeste ni lock | dest |
 
-- Options globales : `--manifest <path>`, `--offline`, `--verbose`, `--color`, `--format json` (pour `status`, `outdated`, `check`).
+- Options globales : `--project <dir>`, `--offline`, `--verbose`, `--color`, `--format json` (pour `status`, `outdated`, `check`).
 - Codes retour : `0` succès, `1` erreur, `2` conflits écrits, `3` dérive détectée par `check`.
 
 ---

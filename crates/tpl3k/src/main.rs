@@ -120,6 +120,8 @@ fn run(cli: Cli) -> Result<u8> {
             if adopt {
                 bail!("init --adopt is not implemented yet (#11)");
             }
+            // The folder exists before the source is stored relative to it.
+            std::fs::create_dir_all(&cli.project).into_diagnostic()?;
             let src = src.map(|s| relative_to_root(&cli.project, s));
             init(manifest, src.as_deref())?;
             if src.is_none() {

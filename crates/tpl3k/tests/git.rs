@@ -146,7 +146,7 @@ fn syncs_from_a_git_template() {
     clone_only(&project);
     let out = tpl3k(dir.path(), &["--project", "project", "check"], 0);
     assert_eq!(out, "In line with the templates.\n");
-    assert_eq!(read(&project, ".tpl3k/.gitignore"), "cache/\ngit/\n");
+    assert_eq!(read(&project, ".tpl3k/.gitignore"), "/cache/\n/git/\n");
 
     // --offline: nothing to fetch from.
     clone_only(&project);

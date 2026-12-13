@@ -150,7 +150,8 @@ A project keeps `.tpl3k/project.toml` and `.tpl3k/project.lock`, a template
 both, and in it the names say what they are. `--project <dir>` (default `.`)
 names the project.
 
-- `.tpl3k/.gitignore` ignores only the local folders, `cache/` and `git/`:
+- `.tpl3k/.gitignore` ignores only the local folders, `/cache/` and `/git/`
+  (an old `*` is replaced):
   the manifest and the lock are committed. Deleting all of `.tpl3k/` loses
   them; delete `cache/` or `git/` only.
 - A template that is itself a tpl3k project holds both files side by side.
@@ -189,7 +190,7 @@ The work is in #11.
 ### The merge base lives in a cache (#8)
 
 The lock keeps only the base's hash; its content is stored at each sync in
-`.tpl3k/cache/<hash>`, in the project. `.tpl3k/.gitignore` (`cache/`, `git/`)
+`.tpl3k/cache/<hash>`, in the project. `.tpl3k/.gitignore` (`/cache/`, `/git/`)
 keeps it out of Git, as `.ruff_cache` or `.pytest_cache` do.
 
 - Rendering the locked commit again with the locked answers, as first
