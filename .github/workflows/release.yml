@@ -1,5 +1,6 @@
 ---
-# Runs on pushes to main: mise run release (Releasaurus, releasaurus.toml).
+# Runs on pushes to main: mise run release (Releasaurus, releasaurus.toml), then the
+# binaries of a new release (binaries.yml).
 name: Release
 
 on:
@@ -26,9 +27,25 @@ jobs:
       # Optional bot token: a release PR opened with the workflow token starts no workflow, so
       # its lint and test checks never run.
       RELEASAURUS_GITHUB_TOKEN: ${{ secrets.RELEASAURUS_GITHUB_TOKEN || github.token }}
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: true  # releasaurus's git operations
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - run: mise run release
+      # The tag Releasaurus has just put on this commit, if it released.
+      - id: tag
+        run: |
+          git fetch --tags --quiet
+          echo "tag=$(git tag --points-at HEAD | head -n 1)" >> "$GITHUB_OUTPUT"
+
+  binaries:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    uses: ./.github/workflows/binaries.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    permissions:
+      contents: write
