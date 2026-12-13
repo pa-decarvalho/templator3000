@@ -107,10 +107,27 @@ fn syncs_from_a_git_template() {
     assert!(out.contains("merge     hello.txt"), "{out}");
     assert_eq!(read(&project, "hello.txt"), "hi\n-\n-\nv1.2\n");
 
+    // A release that only takes the executable bit off run.sh.
+    git(&repo, &["update-index", "--chmod=-x", "files/run.sh"]);
+    git(&repo, &["commit", "-qm", "v1.3.0"]);
+    git(&repo, &["tag", "v1.3.0"]);
+    manifest(&project, &src, "^1.3");
+    let out = tpl3k(&project, &["sync"], 0);
+    assert_eq!(out, "chmod     run.sh (-x)\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(project.join("run.sh"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert!(mode & 0o111 == 0, "{mode:o}");
+    }
+
     // A relative source is read from the manifest's folder; a fetch made by check alone
     // leaves the folder ignored by Git.
     fs::remove_dir_all(project.join(".tpl3k")).unwrap();
-    manifest(&project, "../tpl", "^1.2");
+    manifest(&project, "../tpl", "^1.3");
     tpl3k(dir.path(), &["--manifest", "project/tpl3k.toml", "sync"], 0);
     fs::remove_dir_all(project.join(".tpl3k")).unwrap();
     let out = tpl3k(

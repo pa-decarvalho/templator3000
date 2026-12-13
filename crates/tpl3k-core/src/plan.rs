@@ -58,6 +58,11 @@ pub enum Action {
     Delete {
         path: String,
     },
+    /// The template changed the file's executable bit: set on the local file.
+    Chmod {
+        path: String,
+        executable: bool,
+    },
     /// Nothing written, the local file is kept: a warning.
     Skip {
         path: String,
@@ -187,6 +192,15 @@ pub fn plan(
                 deleted,
                 conflict,
             } = recorded;
+            // A change of the bit alone is a change too; the local bit is not tracked.
+            let bit_changed = base.is_some_and(|b| b.executable != entry.executable);
+            let create_only = strategy == Strategy::CreateOnly;
+            if bit_changed && !deleted && local.is_some() && !create_only {
+                actions.push(Action::Chmod {
+                    path: path.clone(),
+                    executable: entry.executable,
+                });
+            }
             let owners = vec![target.layer.name.clone()];
             let source = entry.source.clone();
             files.insert(
@@ -198,6 +212,7 @@ pub fn plan(
                     hash,
                     deleted,
                     conflict,
+                    executable: entry.executable,
                 },
             );
         }
@@ -524,7 +539,7 @@ mod tests {
                     Action::Delete { path } => {
                         self.files.remove(path);
                     }
-                    Action::Skip { .. } => {}
+                    Action::Skip { .. } | Action::Chmod { .. } => {}
                 }
             }
             for entry in t.values() {
@@ -560,6 +575,7 @@ mod tests {
                 Action::Conflict { path, .. } => format!("conflict {path}"),
                 Action::Delete { path } => format!("delete {path}"),
                 Action::Skip { path, .. } => format!("skip {path}"),
+                Action::Chmod { path, executable } => format!("chmod {path} {executable}"),
             })
             .collect()
     }
@@ -708,6 +724,12 @@ mod tests {
         ]);
         assert_eq!(w.sync(&s, &v2, &r), ["overwrite o"]);
         assert_eq!(w.text("o"), "2\n");
+        let mut v3 = v2.clone();
+        v3.get_mut("k").unwrap().executable = true;
+        assert!(
+            w.sync(&s, &v3, &r).is_empty(),
+            "create-only: no chmod either"
+        );
         assert_eq!(w.text("k"), "local\n", "create-only: never updated");
     }
 
@@ -762,6 +784,28 @@ mod tests {
         w.set("f", "b\r\n");
         assert_eq!(w.sync(&s, &tree(&[("f", "b\n")]), &r), ["merge f"]);
         assert!(!w.lock.files["f"].conflict);
+    }
+
+    #[test]
+    fn follows_the_executable_bit() {
+        let (s, r) = (spec(""), IndexMap::new());
+        let mut w = World::default();
+        let exec = |files: &[(&str, &str)], x: bool| {
+            let mut t = tree(files);
+            t.values_mut().for_each(|e| e.executable = x);
+            t
+        };
+        w.sync(&s, &exec(&[("a", "1\n"), ("d", "1\n")], false), &r);
+        assert!(!w.lock.files["a"].executable);
+        // The bit alone: chmod, recorded; a file deleted locally stays deleted.
+        w.files.remove("d");
+        let v2 = exec(&[("a", "1\n"), ("d", "1\n")], true);
+        assert_eq!(w.sync(&s, &v2, &r), ["chmod a true", "skip d"]);
+        assert!(w.lock.files["a"].executable);
+        assert!(w.sync(&s, &v2, &r).is_empty());
+        // The bit and the content: the write, then the chmod that can take the bit off.
+        let v3 = exec(&[("a", "2\n"), ("d", "1\n")], false);
+        assert_eq!(w.sync(&s, &v3, &r), ["write a", "chmod a false"]);
     }
 
     #[test]

@@ -41,6 +41,16 @@ pub fn diff(manifest: &Path, git: Git, path: Option<&str>) -> Result<()> {
             | Action::Merge { path, content, .. }
             | Action::Conflict { path, content, .. } => (path, content),
             Action::Delete { path } => (path, &empty),
+            Action::Chmod {
+                path: p,
+                executable,
+            } => {
+                // Not a patch line: the local bit is not tracked, so there is no old mode.
+                if path.is_none_or(|wanted| wanted == p) {
+                    println!("chmod {p} ({}x)", if *executable { "+" } else { "-" });
+                }
+                continue;
+            }
             Action::Skip { .. } => continue,
         };
         // A binary conflict writes `<path>.tpl3k-new`: asked for `<path>`, it is shown too.
@@ -89,6 +99,8 @@ pub fn check(manifest: &Path, git: Git, format: Format) -> Result<bool> {
         .iter()
         .filter_map(written_path)
         .collect();
+    // A write and a chmod of one file follow each other.
+    drift.dedup();
     if prepared.lock_changes() {
         drift.push("tpl3k.lock");
     }
@@ -121,7 +133,8 @@ fn written_path(action: &Action) -> Option<&str> {
         Action::Write { path, .. }
         | Action::Merge { path, .. }
         | Action::Conflict { path, .. }
-        | Action::Delete { path } => Some(path),
+        | Action::Delete { path }
+        | Action::Chmod { path, .. } => Some(path),
         Action::Skip { .. } => None,
     }
 }
