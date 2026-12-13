@@ -1,0 +1,27 @@
+# [0.1.0](https://github.com/pa-decarvalho/templator3000/releases/tag/0.1.0) - 2026-12-13
+
+### 🚀 Features
+
+- release binaries, mise tasks in .mise named tool:stage (#35) [_(7ec90a45)_](https://github.com/pa-decarvalho/templator3000/commit/7ec90a4537081943d80999d50e00ab1ed77de7af)
+
+- every tpl3k file in a .tpl3k folder (#33) [_(95214979)_](https://github.com/pa-decarvalho/templator3000/commit/95214979b6d5096948aabe57c17ee1cb18a2d17c)
+
+- keep the templator3000 name, rename the CLI crate to tpl3k (#30) [_(6cfb9def)_](https://github.com/pa-decarvalho/templator3000/commit/6cfb9defeaf9e528b46ab81a1dd9928b3fd007f5)
+
+- init pins the major version of a Git template (#29) [_(469c1ff5)_](https://github.com/pa-decarvalho/templator3000/commit/469c1ff5a8a358dd6b7f3ff579970e50364357d4)
+
+- outdated and upgrade (#27) [_(78fcf93f)_](https://github.com/pa-decarvalho/templator3000/commit/78fcf93f8088922660c4b454723ce6609ec3c16a)
+
+- the executable bit in the lock (#26) [_(05e06bb3)_](https://github.com/pa-decarvalho/templator3000/commit/05e06bb3c93257bdd8bb437a896b588d254a5ea1)
+
+- Git sources pinned in the lock (#25) [_(77941841)_](https://github.com/pa-decarvalho/templator3000/commit/779418411b8555cf99a3138a7ddf65f8e83ac670)
+
+- status, diff, resolve and check (#24) [_(a577d7a9)_](https://github.com/pa-decarvalho/templator3000/commit/a577d7a9cd1de9d54b4d2f8555635c05aa5c6fa9)
+
+- 3-way merge on sync (#23) [_(58121e4a)_](https://github.com/pa-decarvalho/templator3000/commit/58121e4adc07f9da3e84c4e34258fb1cc30c9f06)
+
+- sync with one local layer and a lockfile (#22) [_(c635a101)_](https://github.com/pa-decarvalho/templator3000/commit/c635a101ef34728ca2366c1a8cafad522d7523b0)
+
+- render a template from a local folder (#21) [_(83dcee28)_](https://github.com/pa-decarvalho/templator3000/commit/83dcee28d50217f064a83ff55468e601e80baf86)
+
+- CLI skeleton, manifest model and tpl3k init (#15) [_(7d326c01)_](https://github.com/pa-decarvalho/templator3000/commit/7d326c0135d3f6932a9544ecae2a35c2c43a0bc4)
