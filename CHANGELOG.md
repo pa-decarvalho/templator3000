@@ -1,3 +1,9 @@
+# [0.1.1](https://github.com/pa-decarvalho/templator3000/compare/0.1.0...0.1.1) - 2026-12-13
+
+### 🐛 Bug Fixes
+
+- releases bump Cargo.lock too (#39) [_(c86a8506)_](https://github.com/pa-decarvalho/templator3000/commit/c86a8506986a258d6597c50e4198d94cc72559be)
+
 # [0.1.0](https://github.com/pa-decarvalho/templator3000/releases/tag/0.1.0) - 2026-12-13
 
 ### 🚀 Features
