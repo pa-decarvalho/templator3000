@@ -1,8 +1,9 @@
 # templator3000
 
 `tpl3k`: a Rust CLI that generates and keeps projects up to date from one or
-more templates, an alternative to Copier. Design, open decisions and roadmap:
-`docs/ARCHITECTURE.md` (in French). Do not settle its open decisions alone: ask.
+more templates, an alternative to Copier. Design: `docs/ARCHITECTURE.md` (in
+French). The work and the open decisions are GitHub issues; do not settle an
+open decision (label `question`) alone: ask.
 
 - Cargo workspace: `crates/tpl3k-core` (pure: no `std::fs`, no
   `std::process`, no terminal; everything through traits) and
@@ -11,7 +12,7 @@ more templates, an alternative to Copier. Design, open decisions and roadmap:
 - Keep it simple: a file, a crate or an option only when it is needed.
 - Every change starts from an issue: branch `<issue#>-<short-name>` from
   `main`, then a PR that says `Closes #<n>`. Never commit to `main`; the user
-  reviews and merges. One roadmap milestone per branch, tests green.
+  reviews and merges. Tests green on every branch.
 - PRs are squash-merged with their title: PR titles use Conventional Commits
   (`feat: ...`, `fix: ...`); issue titles stay plain words.
 - Tools and tasks in `mise.toml`: `mise run lint` (rustfmt, Clippy, typos)

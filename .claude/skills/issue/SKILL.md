@@ -18,11 +18,11 @@ paste secrets or tokens; write the command that sets them
   `docs/ARCHITECTURE.md`, related issues and PRs); state facts, not guesses.
 - **Structure**, short sections, only those that apply:
   - the problem or need, with the evidence (command, `tpl3k.toml`, error);
-  - what exists today (`path`, links), and the roadmap milestone it belongs
+  - what exists today (`path`, links), and the issue of the work it belongs
     to;
   - the idea or options, each with its trade-offs;
-  - the points to decide or check (an open decision of
-    `docs/ARCHITECTURE.md` stays the user's);
+  - the points to decide or check (an open decision stays the user's: its
+    own issue, label `question`);
   - links: `Follow-up of #…`, `Part of #…`, related PRs.
 - **Assessment**, the last section, set apart from the facts: worth it for
   templator3000 (yes / no / not yet), why, its cost (files, crates, options,
