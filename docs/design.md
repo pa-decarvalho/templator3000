@@ -144,6 +144,27 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 
 ## Decisions
 
+### The name: templator3000, command tpl3k (#2)
+
+The project is templator3000; its command, and the crate that holds it, is
+`tpl3k`.
+
+- Checked free in December 2026: crates.io (`tpl3k`, `tpl3k-core`,
+  `templator3000`), Homebrew, mise and aqua registries, Linux distributions
+  (Repology), no `tpl3k` command elsewhere. `sh1njure/templator3000` on
+  GitHub is an unrelated price-file web page.
+- The binary's crate is `tpl3k` (was `tpl3k-cli`), so that
+  `cargo install tpl3k` works once published, as ripgrep's `ripgrep`.
+
+### Distribution (#2)
+
+From the first release: binaries for Linux, macOS and Windows on the GitHub
+releases, installed with mise (`github:pa-decarvalho/templator3000`), and the
+`tpl3k` crate on crates.io (which also holds the name).
+
+- Later, only when someone asks: a Homebrew tap, an aqua registry entry.
+- Not planned: PyPI, npm, Linux distribution packages.
+
 ### The merge base lives in a cache (#8)
 
 The lock keeps only the base's hash; its content is stored at each sync in

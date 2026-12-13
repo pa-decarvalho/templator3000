@@ -14,7 +14,7 @@ maintient des projets à partir d'un ou plusieurs templates. C'est une alternati
 | `copier update` exige un dépôt Git propre | Un lockfile + des bases rendues à la volée : merge à 3 voies fichier par fichier, indépendant de l'état Git |
 | Composer plusieurs templates est laborieux | Des couches ordonnées, des variables partagées, une propriété explicite des fichiers, des stratégies de fusion par fichier |
 
-Le cœur (`tpl3k-core`) calcule un **plan** d'actions pur, sans I/O. Le CLI (`tpl3k-cli`) l'affiche ou l'exécute via des adaptateurs.
+Le cœur (`tpl3k-core`) calcule un **plan** d'actions pur, sans I/O. Le CLI (`tpl3k`) l'affiche ou l'exécute via des adaptateurs.
 Toute la logique de merge se teste donc en mémoire.
 
 ### Principes
@@ -284,7 +284,7 @@ crates/
     reconcile.rs # base / target / local decision, 3-way text merge
     plan.rs      # Plan, Action, Conflict (pure values)
     error.rs     # thiserror enums + miette diagnostics
-  tpl3k-cli/src/
+  tpl3k/src/
     main.rs, commands/, prompt.rs, output.rs
     adapters/    # GitSource, OsFs, apply()
 tests/fixtures/  # sample templates, turned into Git repos at test time

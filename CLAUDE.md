@@ -8,7 +8,7 @@ and the open decisions are GitHub issues; do not settle an open decision
 
 - Cargo workspace: `crates/tpl3k-core` (pure: no `std::fs`, no
   `std::process`, no terminal; everything through traits) and
-  `crates/tpl3k-cli` (the `tpl3k` binary, the adapters, the only writes).
+  `crates/tpl3k` (the `tpl3k` binary, the adapters, the only writes).
 - Code, comments, help texts and names in English.
 - Keep it simple: a file, a crate or an option only when it is needed.
 - Every change starts from an issue: branch `<issue#>-<short-name>` from
