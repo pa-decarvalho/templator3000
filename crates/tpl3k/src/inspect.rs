@@ -84,7 +84,7 @@ pub fn resolve(manifest: &Path, path: &str) -> Result<()> {
         local.get(path).map(Vec::as_slice),
         new_file_left,
     )?;
-    write_atomic(&root.join("tpl3k.lock"), lock.to_string().as_bytes(), false)?;
+    write_atomic(&root.join(sync::LOCK), lock.to_string().as_bytes(), false)?;
     println!("Resolved {path}.");
     Ok(())
 }
@@ -102,7 +102,7 @@ pub fn check(manifest: &Path, git: Git, format: Format) -> Result<bool> {
     // A write and a chmod of one file follow each other.
     drift.dedup();
     if prepared.lock_changes() {
-        drift.push("tpl3k.lock");
+        drift.push(sync::LOCK);
     }
     let conflicts: Vec<&str> = prepared
         .plan

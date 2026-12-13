@@ -36,17 +36,31 @@ impl Prepared {
     }
 }
 
-/// The project's root: the manifest's folder.
+/// The manifest and the lock, from the project's root.
+pub const MANIFEST: &str = ".tpl3k/project.toml";
+pub const LOCK: &str = ".tpl3k/project.lock";
+
+/// The project's root: the folder above the manifest's `.tpl3k/`.
 pub fn root(manifest_path: &Path) -> PathBuf {
-    match manifest_path.parent() {
+    match manifest_path.parent().and_then(Path::parent) {
         Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
         _ => PathBuf::from("."),
     }
 }
 
+/// `.tpl3k/.gitignore`: Git ignores the local folders, without a line in the project's
+/// .gitignore; the manifest and the lock stay committed.
+pub fn ignore_local(root: &Path) -> Result<()> {
+    let ignore = root.join(".tpl3k/.gitignore");
+    if !ignore.exists() {
+        write_atomic(&ignore, b"cache/\ngit/\n", false)?;
+    }
+    Ok(())
+}
+
 /// The lock's text and content; none yet: empty.
 pub fn read_lock(root: &Path) -> Result<(Option<String>, Lock)> {
-    let lock_path = root.join("tpl3k.lock");
+    let lock_path = root.join(LOCK);
     let text = match fs::read_to_string(&lock_path) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -252,11 +266,7 @@ pub fn sync(
     apply(root, plan)?;
     // The renderings are the bases of the next sync.
     if let Some((tree, _)) = &prepared.rendered {
-        // Git ignores the whole folder, without a line in the project's .gitignore.
-        let ignore = root.join(".tpl3k/.gitignore");
-        if !ignore.exists()
-            && let Err(e) = write_atomic(&ignore, b"*\n", false)
-        {
+        if let Err(e) = ignore_local(root) {
             eprintln!("warning: {e:?}");
         }
         for entry in tree.values() {
@@ -272,11 +282,7 @@ pub fn sync(
     }
     if prepared.lock_changes() {
         // Last: an interrupted sync can be run again.
-        write_atomic(
-            &root.join("tpl3k.lock"),
-            plan.lock.to_string().as_bytes(),
-            false,
-        )?;
+        write_atomic(&root.join(LOCK), plan.lock.to_string().as_bytes(), false)?;
     }
     if plan.has_conflicts() {
         println!("Conflicts written: fix the files, then run `tpl3k resolve <path>`.");

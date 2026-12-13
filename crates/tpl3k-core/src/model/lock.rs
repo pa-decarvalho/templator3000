@@ -1,4 +1,4 @@
-//! The lockfile, `tpl3k.lock`: what the last successful `sync` applied. Written by the tool.
+//! The lockfile, `.tpl3k/project.lock`: what the last successful `sync` applied. Written by the tool.
 
 use std::collections::BTreeMap;
 

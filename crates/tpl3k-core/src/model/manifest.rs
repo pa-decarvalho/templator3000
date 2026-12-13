@@ -1,4 +1,4 @@
-//! The project manifest, `tpl3k.toml`: written by the human, edited by the tool with
+//! The project manifest, `.tpl3k/project.toml`: written by the human, edited by the tool with
 //! `toml_edit` so that comments and order are kept (docs/design.md, #4).
 
 use std::collections::HashSet;

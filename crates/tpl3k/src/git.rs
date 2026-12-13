@@ -2,7 +2,6 @@
 //! command (its SSH keys and credential helpers). A template is read at a commit, without a
 //! checkout: `ls-tree` gives the files and their mode, `cat-file` their content.
 
-use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -63,11 +62,7 @@ impl Repo {
         if !self.dir.exists() {
             let dir = self.dir.to_string_lossy();
             self.run(&["init", "--quiet", "--bare", &dir], None)?;
-            // Git ignores the whole folder, without a line in the project's .gitignore.
-            let ignore = self.root.join(".tpl3k/.gitignore");
-            if !ignore.exists() {
-                fs::write(&ignore, "*\n").into_diagnostic()?;
-            }
+            crate::sync::ignore_local(&self.root)?;
         }
         let refs = [
             "+refs/heads/*:refs/heads/*",
@@ -126,7 +121,7 @@ impl Repo {
         Ok(String::from_utf8_lossy(&commit).trim().to_owned())
     }
 
-    /// `template.toml` and `files/` at `commit`; the executable bit is Git's mode `100755`.
+    /// `.tpl3k/template.toml` and `files/` at `commit`; the executable bit is Git's mode `100755`.
     pub fn read(&self, commit: &str) -> Result<(TemplateSpec, Tree)> {
         let listing = self.git(&["ls-tree", "-r", "-z", "--full-tree", commit])?;
         let mut spec = None;
@@ -139,7 +134,7 @@ impl Repo {
                 .expect("ls-tree: <mode> <type> <id>\\t<path>");
             let mut meta = meta.split(' ');
             let (mode, id) = (meta.next().unwrap_or(""), meta.nth(1).unwrap_or(""));
-            if path == "template.toml" {
+            if path == ".tpl3k/template.toml" {
                 spec = Some(id.to_owned());
             } else if let Some(source) = path.strip_prefix("files/") {
                 if mode != "100644" && mode != "100755" {
@@ -151,14 +146,15 @@ impl Repo {
                 entries.push((source.to_owned(), id.to_owned(), mode == "100755"));
             }
         }
-        let spec = spec.ok_or_else(|| miette!("{}: no template.toml at {commit}", self.shown))?;
+        let spec =
+            spec.ok_or_else(|| miette!("{}: no .tpl3k/template.toml at {commit}", self.shown))?;
         let ids: Vec<&str> = std::iter::once(spec.as_str())
             .chain(entries.iter().map(|e| e.1.as_str()))
             .collect();
         let mut contents = self.blobs(&ids)?.into_iter();
         let spec = contents.next().expect("one blob per id");
         let spec = String::from_utf8(spec)
-            .map_err(|_| miette!("{}: template.toml is not UTF-8", self.shown))?;
+            .map_err(|_| miette!("{}: .tpl3k/template.toml is not UTF-8", self.shown))?;
         let spec = TemplateSpec::parse(&spec)?;
         let tree = entries
             .into_iter()
