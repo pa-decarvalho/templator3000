@@ -2,5 +2,7 @@
 
 pub mod error;
 pub mod model;
+pub mod render;
+pub mod resolve;
 
 pub use error::Error;

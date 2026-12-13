@@ -1,8 +1,11 @@
-use std::path::PathBuf;
+mod template;
+
+use std::path::{Path, PathBuf};
 
 use clap::{ColorChoice, Parser, Subcommand, ValueEnum};
 use miette::{IntoDiagnostic, Result, WrapErr, bail, miette};
 use tpl3k_core::model::ManifestFile;
+use tpl3k_core::{render, resolve};
 
 /// Generate projects from one or more templates and keep them up to date.
 #[derive(Parser)]
@@ -86,8 +89,8 @@ enum Command {
     Resolve { path: PathBuf },
     /// Fail on drift or an open conflict (for CI)
     Check,
-    /// Render a template, without manifest or lock
-    Render { src: String, dest: PathBuf },
+    /// Render a local template, without manifest or lock; never overwrites a file
+    Render { src: PathBuf, dest: PathBuf },
 }
 
 fn main() -> Result<()> {
@@ -99,7 +102,7 @@ fn main() -> Result<()> {
             }
             init(&cli.manifest, src.as_deref())
         }
-        Command::Render { .. } => todo_in(6),
+        Command::Render { src, dest } => render(&src, &dest),
         Command::Sync { .. } => todo_in(7),
         Command::Diff { .. } | Command::Status | Command::Resolve { .. } | Command::Check => {
             todo_in(8)
@@ -109,7 +112,17 @@ fn main() -> Result<()> {
     }
 }
 
-fn init(path: &PathBuf, src: Option<&str>) -> Result<()> {
+fn render(src: &Path, dest: &Path) -> Result<()> {
+    let (spec, files) = template::read(src)?;
+    let empty = toml::Table::new();
+    let answers = resolve::resolve_answers(&spec, &empty, &empty, template::ask)?;
+    let tree = render::render(&spec, &files, &answers)?;
+    template::write(dest, &tree)?;
+    println!("Rendered {} files into {}", tree.len(), dest.display());
+    Ok(())
+}
+
+fn init(path: &Path, src: Option<&str>) -> Result<()> {
     let manifest = ManifestFile::new(src);
     // create_new: never overwrite an existing manifest.
     std::fs::File::create_new(path)

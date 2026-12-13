@@ -1,0 +1,24 @@
+[template]
+name = "python"
+min_tool_version = "0.0"
+
+[questions.project_name]
+type = "string"
+help = "Project name, used for the package and the CI"
+validate = "^[a-z][a-z0-9-]+$"
+default = "my-app"
+
+[questions.python_version]
+type = "choice"
+choices = ["3.11", "3.12", "3.13"]
+default = "3.12"
+
+[questions.use_click]
+type = "bool"
+default = false
+
+[computed]
+package_name = "{{ project_name | replace('-', '_') }}"
+
+[files."src/{{ package_name }}/cli.py"]
+when = "{{ use_click }}"

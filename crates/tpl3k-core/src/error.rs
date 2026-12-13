@@ -21,4 +21,54 @@ pub enum Error {
     #[error("layer {0:?} sets more than one of `version`, `branch` and `rev`")]
     #[diagnostic(code(tpl3k::manifest::layer_ref))]
     LayerRef(String),
+
+    #[error("invalid template.toml: {0}")]
+    #[diagnostic(code(tpl3k::template::invalid))]
+    TemplateSpec(#[source] toml::de::Error),
+
+    #[error("invalid template: {0}")]
+    #[diagnostic(code(tpl3k::template::invalid))]
+    InvalidTemplate(String),
+
+    #[error("the template needs tpl3k {required} or later, this is {current}")]
+    #[diagnostic(code(tpl3k::template::tool_version))]
+    ToolVersion { required: String, current: String },
+
+    #[error("no answer for {0:?}")]
+    #[diagnostic(
+        code(tpl3k::answer::missing),
+        help("set it in the layer's answers or in [vars], or run in a terminal to be asked")
+    )]
+    MissingAnswer(String),
+
+    #[error("invalid answer for {name:?}: {reason}")]
+    #[diagnostic(code(tpl3k::answer::invalid))]
+    InvalidAnswer { name: String, reason: String },
+
+    #[error("cannot render {at}")]
+    #[diagnostic(code(tpl3k::render))]
+    Render {
+        at: String,
+        #[source]
+        source: minijinja::Error,
+    },
+
+    #[error("{0}: a .j2 file must be UTF-8")]
+    #[diagnostic(code(tpl3k::render::not_utf8))]
+    NotUtf8(String),
+
+    #[error("rendered path {0:?} leaves the project or is malformed")]
+    #[diagnostic(
+        code(tpl3k::render::path),
+        help("a rendered path is relative, `/` separated, without `.`, `..` or empty parts")
+    )]
+    InvalidPath(String),
+
+    #[error("{first} and {second} both render to {path}")]
+    #[diagnostic(code(tpl3k::render::collision))]
+    PathCollision {
+        path: String,
+        first: String,
+        second: String,
+    },
 }

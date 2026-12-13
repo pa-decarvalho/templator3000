@@ -6,8 +6,12 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+indexmap = { version = "2.15.0", features = ["serde"] }
 miette = "7.6.0"
+minijinja = { version = "3.1.0", features = ["serde"] }
+regex = "1.13.2"
+semver = "1.0.28"
 serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.21"
-toml = "1.2.3"
+toml = { version = "1.2.3", features = ["preserve_order"] }
 toml_edit = "0.25.21"
