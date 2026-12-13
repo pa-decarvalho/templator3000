@@ -33,7 +33,7 @@ Toute la logique de merge se teste donc en mémoire.
 
 ### Décisions ouvertes et travail à faire
 
-Dans les issues GitHub : les décisions ouvertes (label `question` : #2, #3, #4) se tranchent avec Philippe, pas seul ; le travail par étape va de #5 à #11. Une décision prise est reportée dans ce document.
+Dans les issues GitHub : les décisions ouvertes (label `question` : #2, #3, #4) se tranchent avec Philippe, pas seul ; le travail par étape va de #5 à #11. Une décision prise est notée dans `docs/design.md` (en anglais), qui remplace ce document au fil de l'eau (#13).
 
 ---
 
