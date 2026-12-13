@@ -27,7 +27,7 @@ pub fn resolve_answers(
     Ok(resolved)
 }
 
-pub fn check(name: &str, q: &Question, value: &toml::Value) -> Result<(), Error> {
+pub(crate) fn check(name: &str, q: &Question, value: &toml::Value) -> Result<(), Error> {
     let invalid = |reason: String| {
         Err(Error::InvalidAnswer {
             name: name.to_owned(),
@@ -141,6 +141,17 @@ default = ["a"]
         assert!(
             TemplateSpec::parse("[template]\nname = \"t\"\nmin_tool_version = \"0.0\"\n").is_ok()
         );
+        let bad_default = "[template]\nname = \"t\"\n[questions.x]\ntype = \"choice\"\nchoices = [\"a\"]\ndefault = \"b\"\n";
+        assert!(matches!(
+            TemplateSpec::parse(bad_default),
+            Err(Error::InvalidTemplate(_))
+        ));
+        let both =
+            "[template]\nname = \"t\"\n[questions.x]\ntype = \"string\"\n[computed]\nx = \"y\"\n";
+        assert!(matches!(
+            TemplateSpec::parse(both),
+            Err(Error::InvalidTemplate(_))
+        ));
         let unknown = "[template]\nname = \"t\"\n[exports]\nx = \"1\"\n";
         assert!(matches!(
             TemplateSpec::parse(unknown),

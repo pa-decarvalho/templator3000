@@ -57,8 +57,12 @@ fn walk(root: &Path, dir: &Path, tree: &mut Tree) -> Result<()> {
     Ok(())
 }
 
-/// Writes every file under `dest`, never over an existing one.
+/// Writes every file under `dest`, never over an existing one: checked for all files first,
+/// so a refused rendering writes nothing.
 pub fn write(dest: &Path, tree: &Tree) -> Result<()> {
+    if let Some(path) = tree.keys().find(|p| dest.join(p).exists()) {
+        return Err(miette!("{} already exists", dest.join(path).display()));
+    }
     for (path, entry) in tree {
         let target = dest.join(path);
         let wrote = (|| -> io::Result<()> {
@@ -92,7 +96,8 @@ fn is_executable(_: &fs::Metadata) -> bool {
 fn set_executable(file: &fs::File) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mut perms = file.metadata()?.permissions();
-    perms.set_mode(perms.mode() | 0o111);
+    // Executable for whoever can read it (umask kept), as git does.
+    perms.set_mode(perms.mode() | (perms.mode() & 0o444) >> 2);
     file.set_permissions(perms)
 }
 
@@ -110,9 +115,6 @@ pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
     let help = q.help.as_deref().unwrap_or("");
     let label = |v: &toml::Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
     let labels: Vec<String> = q.choices.iter().map(label).collect();
-    let pick = |chosen: &str| {
-        q.choices[labels.iter().position(|l| l == chosen).expect("a choice")].clone()
-    };
     let value = match q.kind {
         QuestionType::String => Text::new(name)
             .with_help_message(help)
@@ -129,18 +131,20 @@ pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
             .prompt()
             .ok()?
             .into(),
-        QuestionType::Choice => pick(
-            &Select::new(name, labels.clone())
+        // By index: two choices may show the same label (1 and "1").
+        QuestionType::Choice => {
+            let chosen = Select::new(name, labels)
                 .with_help_message(help)
-                .prompt()
-                .ok()?,
-        ),
-        QuestionType::Multichoice => {
-            let chosen = MultiSelect::new(name, labels.clone())
-                .with_help_message(help)
-                .prompt()
+                .raw_prompt()
                 .ok()?;
-            toml::Value::Array(chosen.iter().map(|c| pick(c)).collect())
+            q.choices[chosen.index].clone()
+        }
+        QuestionType::Multichoice => {
+            let chosen = MultiSelect::new(name, labels)
+                .with_help_message(help)
+                .raw_prompt()
+                .ok()?;
+            toml::Value::Array(chosen.iter().map(|c| q.choices[c.index].clone()).collect())
         }
         QuestionType::List => {
             let text = Text::new(name)

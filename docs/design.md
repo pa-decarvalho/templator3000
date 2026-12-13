@@ -27,13 +27,18 @@ default = "3.12"
 package_name = "{{ project_name | replace('-', '_') }}"
 
 [files."src/{{ package_name }}/cli.py"]   # source path without .j2
-when = "{{ use_click }}"   # rendered only when this gives true
+when = "{{ use_click }}"   # rendered only when this gives true (else false)
 ```
 
 - Answers: the layer's `answers`, then `[vars]`, then the question's
   `default`, then a prompt. Without a terminal, a missing answer is an error;
   a `table` answer is never asked. Every answer is checked against its type,
-  its `choices` and its `validate`.
+  its `choices` and its `validate`; so are the defaults, when the template
+  loads.
+- A text that is only `{{ expr }}` (a computed value, a `when`) is evaluated
+  as an expression and keeps its type: a computed `false` stays false. Any
+  other text renders to a string. `when` must give true or false, and each
+  `[files]` key must name a file.
 - Only `.j2` files go through minijinja, which drops the suffix; the others
   are copied as is, so the `{{ }}` of GitLab CI or Helm need no escaping.
   File and folder names are always rendered.
@@ -41,10 +46,11 @@ when = "{{ use_click }}"   # rendered only when this gives true
   environment, undefined variables are errors. The output is deterministic:
   #8 renders the base again from the lock.
 - A rendered path is relative, `/` separated, without `.`, `..`, empty parts,
-  `\` or `:`; two files rendering to one path are an error.
+  `\` or `:`; two files rendering to one path, or a file to the folder of
+  another, are an error.
 - The executable bit is kept; symlinks are refused.
 - `tpl3k render <src> <dest>` renders a local template without manifest or
-  lock, and never overwrites a file.
+  lock; when any target already exists, it writes nothing.
 
 ## Decisions
 

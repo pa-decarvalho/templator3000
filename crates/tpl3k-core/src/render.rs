@@ -15,8 +15,15 @@ pub fn render(spec: &TemplateSpec, files: &Tree, answers: &toml::Table) -> Resul
     let env = env();
     let mut ctx = answers.clone();
     for (name, expr) in &spec.computed {
-        let value = render_str(&env, expr, &ctx, name)?;
-        ctx.insert(name.clone(), value.into());
+        let value = eval(&env, expr, &ctx, name)?;
+        ctx.insert(name.clone(), value);
+    }
+    for key in spec.files.keys() {
+        if !files.contains_key(key) && !files.contains_key(&format!("{key}.j2")) {
+            return Err(Error::InvalidTemplate(format!(
+                "[files.{key:?}] matches no file"
+            )));
+        }
     }
 
     let mut out = Tree::new();
@@ -24,8 +31,17 @@ pub fn render(spec: &TemplateSpec, files: &Tree, answers: &toml::Table) -> Resul
         let jinja = source.strip_suffix(".j2");
         let key = jinja.unwrap_or(source);
         if let Some(when) = spec.files.get(key).and_then(|r| r.when.as_ref()) {
-            let rendered = render_str(&env, when, &ctx, source)?;
-            if !matches!(rendered.trim(), "true" | "True") {
+            let keep = match eval(&env, when, &ctx, source)? {
+                toml::Value::Boolean(b) => b,
+                toml::Value::String(s) if matches!(s.trim(), "true" | "True") => true,
+                toml::Value::String(s) if matches!(s.trim(), "false" | "False") => false,
+                other => {
+                    return Err(Error::InvalidTemplate(format!(
+                        "`when` of {key:?} gives {other}, not true or false"
+                    )));
+                }
+            };
+            if !keep {
                 continue;
             }
         }
@@ -52,6 +68,19 @@ pub fn render(spec: &TemplateSpec, files: &Tree, answers: &toml::Table) -> Resul
             });
         }
     }
+    // A file cannot also be a folder: `a` and `a/b`.
+    for (path, entry) in &out {
+        let folder = format!("{path}/");
+        if let Some((inner, other)) = out.range(folder.clone()..).next()
+            && inner.starts_with(&folder)
+        {
+            return Err(Error::PathCollision {
+                path: path.clone(),
+                first: entry.source.clone(),
+                second: other.source.clone(),
+            });
+        }
+    }
     Ok(out)
 }
 
@@ -67,6 +96,27 @@ fn env() -> Environment<'static> {
             .expect("syntax"),
     );
     env
+}
+
+/// `"{{ expr }}"` alone is evaluated as an expression and keeps its type (a computed `false`
+/// stays false); any other text renders to a string.
+fn eval(env: &Environment, text: &str, ctx: &toml::Table, at: &str) -> Result<toml::Value, Error> {
+    let inner = text
+        .trim()
+        .strip_prefix("{{")
+        .and_then(|s| s.strip_suffix("}}"));
+    let Some(expr) = inner.filter(|e| !e.contains("{{") && !e.contains("}}")) else {
+        return Ok(render_str(env, text, ctx, at)?.into());
+    };
+    let value = env
+        .compile_expression_owned(expr.to_owned())
+        .and_then(|e| e.eval(Serde(ctx)))
+        .map_err(|source| Error::Render {
+            at: at.to_owned(),
+            source,
+        })?;
+    toml::Value::try_from(&value)
+        .map_err(|e| Error::InvalidTemplate(format!("{at}: {value} is not a TOML value: {e}")))
 }
 
 fn render_str(env: &Environment, text: &str, ctx: &toml::Table, at: &str) -> Result<String, Error> {
@@ -154,6 +204,56 @@ when = "{{ click }}"
     }
 
     #[test]
+    fn computed_values_keep_their_type() {
+        let spec = TemplateSpec::parse(
+            "[template]\nname = \"t\"\n[computed]\nlib = \"{{ not click }}\"\nn = \"{{ 1 + 1 }}\"\n",
+        )
+        .unwrap();
+        let files = tree(&[("x.j2", "{% if lib %}lib{% endif %}{{ n * 2 }}")]);
+        let out = render(&spec, &files, &answers(true)).unwrap();
+        assert_eq!(text(&out, "x"), "4");
+    }
+
+    #[test]
+    fn when_must_give_a_boolean() {
+        let spec = |when: &str| {
+            TemplateSpec::parse(&format!(
+                "[template]\nname = \"t\"\n[files.x]\nwhen = {when:?}\n"
+            ))
+            .unwrap()
+        };
+        let files = tree(&[("x", "")]);
+        assert!(
+            render(&spec("{{ click }}"), &files, &answers(true))
+                .unwrap()
+                .contains_key("x")
+        );
+        assert!(
+            render(
+                &spec("{% if click %}true{% else %}false{% endif %}"),
+                &files,
+                &answers(true)
+            )
+            .unwrap()
+            .contains_key("x")
+        );
+        assert!(
+            render(&spec("{{ not click }}"), &files, &answers(true))
+                .unwrap()
+                .is_empty()
+        );
+        for bad in ["click", "{{ name }}", "{{ [1] }}"] {
+            let r = render(&spec(bad), &files, &answers(true));
+            assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{bad}");
+        }
+        let r = render(&spec("{{ click }}"), &tree(&[("y", "")]), &answers(true));
+        assert!(
+            matches!(r, Err(Error::InvalidTemplate(_))),
+            "[files] key with no file"
+        );
+    }
+
+    #[test]
     fn refuses_bad_renderings() {
         let spec = TemplateSpec::parse("[template]\nname = \"t\"\n").unwrap();
         let a = answers(true);
@@ -172,6 +272,12 @@ when = "{{ click }}"
         let r = render(&spec, &tree(&[("x.j2", "{{ undefined }}")]), &a);
         assert!(matches!(r, Err(Error::Render { .. })));
         let r = render(&spec, &tree(&[("x.j2", ""), ("x", "")]), &a);
+        assert!(matches!(r, Err(Error::PathCollision { .. })));
+        let r = render(
+            &spec,
+            &tree(&[("{{ name }}", ""), ("my-app/x", ""), ("my-app-2", "")]),
+            &a,
+        );
         assert!(matches!(r, Err(Error::PathCollision { .. })));
         let mut files = tree(&[("x.j2", "")]);
         files.get_mut("x.j2").unwrap().content = vec![0xff];

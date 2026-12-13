@@ -100,6 +100,20 @@ impl TemplateSpec {
                 regex::Regex::new(re)
                     .map_err(|e| Error::InvalidTemplate(format!("question {name:?}: {e}")))?;
             }
+            if let Some(default) = &q.default {
+                crate::resolve::check(name, q, default).map_err(|e| {
+                    Error::InvalidTemplate(format!("default of question {name:?}: {e}"))
+                })?;
+            }
+        }
+        if let Some(name) = spec
+            .computed
+            .keys()
+            .find(|k| spec.questions.contains_key(*k))
+        {
+            return Err(Error::InvalidTemplate(format!(
+                "{name:?} is both a question and computed"
+            )));
         }
         Ok(spec)
     }

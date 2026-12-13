@@ -37,7 +37,9 @@ pub enum Error {
     #[error("no answer for {0:?}")]
     #[diagnostic(
         code(tpl3k::answer::missing),
-        help("set it in the layer's answers or in [vars], or run in a terminal to be asked")
+        help(
+            "set it in the layer's answers or in [vars]; in a terminal, answer its prompt (a table answer is never asked)"
+        )
     )]
     MissingAnswer(String),
 
