@@ -180,8 +180,10 @@ releases, installed with mise (`github:pa-decarvalho/templator3000`), the
 The work is in #11.
 
 - The binaries (`tpl3k-<target>.tar.gz`, `.zip` on Windows, each with its
-  `.sha256`) are built by `release.yml` itself once Releasaurus has tagged:
-  a release made with the workflow token starts no other workflow. Linux
+  `.sha256`) are built by `release.yml` itself, for the latest release while
+  it has none: the release may be made with the workflow token, which starts
+  no other workflow, so `on: release` cannot be relied on. Pull requests
+  that change the code build them too. Linux
   binaries are static (musl), whatever the distribution's glibc.
 - crates.io refuses path-only dependencies: `tpl3k-core` is published
   too, and `tpl3k` depends on it with a `version`.

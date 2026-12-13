@@ -1,12 +1,12 @@
 ---
 # Builds tpl3k for each platform. Called by release.yml once Releasaurus has tagged: the
 # archives go to that GitHub release, where mise's github: backend finds them. On a pull
-# request that changes this file: build only.
+# request that changes the code, its dependencies or this file: build only.
 name: Binaries
 
 on:
   pull_request:
-    paths: [.github/workflows/binaries.yml]
+    paths: [.github/workflows/binaries.yml, Cargo.toml, Cargo.lock, "crates/**"]
   workflow_call:
     inputs:
       tag:
@@ -31,8 +31,6 @@ jobs:
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    permissions:
-      contents: write # gh release upload
     defaults:
       run:
         shell: bash
@@ -42,11 +40,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.tag }} # the tagged commit; on a pull request, its own
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: rust
       - if: runner.os == 'Linux'
-        run: sudo apt-get install -y --no-install-recommends musl-tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
       - run: |
           rustup target add "$TARGET"
           cargo build --release --locked --target "$TARGET"
@@ -63,9 +62,25 @@ jobs:
             tar -czf "$archive" tpl3k
           fi
           sha256sum "$archive" > "$archive.sha256" 2>/dev/null || shasum -a 256 "$archive" > "$archive.sha256"
-          echo "ARCHIVE=$PWD/$archive" >> "$GITHUB_ENV"
       - if: inputs.tag != ''
-        run: gh release upload "$TAG" "$ARCHIVE" "$ARCHIVE.sha256" --clobber --repo "$GITHUB_REPOSITORY"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tpl3k-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/tpl3k-${{ matrix.target }}.*
+
+  # Apart from the builds: only this job can write to the repository.
+  upload:
+    if: inputs.tag != ''
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # gh release upload
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true
+      - run: gh release upload "$TAG" tpl3k-* --clobber --repo "$GITHUB_REPOSITORY"
         env:
           TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}

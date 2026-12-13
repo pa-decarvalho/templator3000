@@ -35,15 +35,21 @@ jobs:
           persist-credentials: true  # releasaurus's git operations
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - run: mise run release
-      # The tag Releasaurus has just put on this commit, if it released.
+      # The latest release, while it has no binaries: the one just published, or one whose
+      # run failed or was superseded (it may tag an older commit than this one). Also after
+      # release-pr failed, the release being already out.
       - id: tag
+        if: ${{ !cancelled() }}
         run: |
-          git fetch --tags --quiet
-          echo "tag=$(git tag --points-at HEAD | head -n 1)" >> "$GITHUB_OUTPUT"
+          tag=$(gh release view --json tagName,assets \
+            -q 'select(.assets | length == 0) | .tagName' 2>/dev/null || true)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   binaries:
     needs: release
-    if: needs.release.outputs.tag != ''
+    if: ${{ !cancelled() && needs.release.outputs.tag != '' }}
     uses: ./.github/workflows/binaries.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
