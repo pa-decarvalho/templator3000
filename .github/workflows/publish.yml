@@ -73,8 +73,12 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - run: mise run publish
+      # One step each (not `mise run publish`): a crates.io failure leaves the binaries uploaded.
+      - run: mise run gh:publish
         env:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
+      - run: mise run cargo:publish
+        env:
+          TAG: ${{ github.ref_name }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }} # publish-new only: #41
