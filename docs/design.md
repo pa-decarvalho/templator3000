@@ -179,6 +179,14 @@ releases, installed with mise (`github:pa-decarvalho/templator3000`), the
 `tpl3k` crate on crates.io (which also holds the name), and wheels on PyPI.
 The work is in #11.
 
+- Stages: lint and test on pull requests, release on main (Releasaurus tags
+  `X.Y.Z`), publish on the tag (`publish.yml`). Releasaurus must push with
+  `RELEASAURUS_GITHUB_TOKEN`: a tag made with the workflow token starts no
+  workflow.
+- The binaries (`tpl3k-<target>.tar.gz`, `.zip` on Windows, each with its
+  `.sha256`) are made by `mise run build` and uploaded by `mise run publish`.
+  Pull requests that change the code build them too. Linux binaries are
+  static (musl), whatever the distribution's glibc.
 - crates.io refuses path-only dependencies: `tpl3k-core` is published
   too, and `tpl3k` depends on it with a `version`.
 - PyPI as uv and ruff: maturin with `bindings = "bin"` wraps the binary in

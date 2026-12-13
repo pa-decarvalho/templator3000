@@ -1,5 +1,6 @@
 ---
-# Runs on pushes to main: mise run release (Releasaurus, releasaurus.toml).
+# Runs on pushes to main: mise run release (Releasaurus, releasaurus.toml). Its tag starts
+# publish.yml.
 name: Release
 
 on:
@@ -23,8 +24,8 @@ jobs:
     env:
       RELEASAURUS_FORGE: github
       RELEASAURUS_REPO: ${{ github.server_url }}/${{ github.repository }}
-      # Optional bot token: a release PR opened with the workflow token starts no workflow, so
-      # its lint and test checks never run.
+      # Bot token: what the workflow token creates starts no workflow, so without it the
+      # release PR's lint and test never run, nor publish.yml on the new tag.
       RELEASAURUS_GITHUB_TOKEN: ${{ secrets.RELEASAURUS_GITHUB_TOKEN || github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

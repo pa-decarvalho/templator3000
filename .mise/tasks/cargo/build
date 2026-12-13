@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#MISE description="Release binary for $TARGET (default: this machine), packed in dist/ with its .sha256"
+set -euo pipefail
+host=$(rustc -vV | sed -n 's/^host: //p')
+target=${TARGET:-$host}
+rustup target add "$target"
+cargo build --release --locked --target "$target"
+bin=target/$target/release/tpl3k
+[ -f "$bin.exe" ] && bin=$bin.exe
+# A binary for another platform cannot run here.
+[ "$target" = "$host" ] && "$bin" --version
+mkdir -p dist
+if [[ $target == *windows* ]]; then
+  archive=dist/tpl3k-$target.zip
+  (cd "$(dirname "$bin")" && 7z a -tzip "$OLDPWD/$archive" tpl3k.exe >/dev/null)
+else
+  archive=dist/tpl3k-$target.tar.gz
+  tar -czf "$archive" -C "$(dirname "$bin")" tpl3k
+fi
+# "<hash>  <name>" on every platform (Git Bash's sha256sum would write "*<name>").
+hash=$({ sha256sum || shasum -a 256; } < "$archive" 2>/dev/null | cut -d' ' -f1)
+echo "$hash  ${archive#dist/}" > "$archive.sha256"
+echo "$archive"

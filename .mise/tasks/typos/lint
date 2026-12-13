@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Spelling"
+set -euo pipefail
+typos

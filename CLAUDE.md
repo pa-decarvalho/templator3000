@@ -18,7 +18,8 @@ and the open decisions are GitHub issues; do not settle an open decision
   handing it over to the user (its own fix pushes do not start another).
 - PRs are squash-merged with their title: PR titles use Conventional Commits
   (`feat: ...`, `fix: ...`); issue titles stay plain words.
-- Tools and tasks in `mise.toml`: `mise run lint` (rustfmt, Clippy, typos)
+- Tools in `.mise/config.toml`, tasks in `.mise/tasks/<tool>/<stage>`
+  (`mise run cargo:lint`); `mise run lint` (rustfmt, Clippy, typos)
   and `mise run test` before finishing; CI (`.github/workflows/`) runs them
   on every PR.
 - Releases: Releasaurus (`mise run release` on `main`) keeps a release PR
