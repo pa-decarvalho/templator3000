@@ -191,7 +191,7 @@ The work is in #11.
   too, and `tpl3k` depends on it with a `version` (Releasaurus bumps it).
   `mise run cargo:publish`, after the binaries, publishes `tpl3k-core` then `tpl3k`, skipping a version
   already there, so a rerun finishes a partial publish. `CARGO_REGISTRY_TOKEN`
-  may only create the crates; trusted publishing takes over after (#41).
+  (publish-new, publish-update) goes once trusted publishing is set up (#41).
 - PyPI as uv and ruff: maturin with `bindings = "bin"` wraps the binary in
   one wheel per platform, no Python code. Copier's users already have pip,
   pipx or uv: `uvx tpl3k` runs it with nothing else to install.
