@@ -296,6 +296,12 @@ fn print(plan: &Plan) {
             Action::Write { path, .. } => println!("overwrite {path} (local changes replaced)"),
             Action::Merge { path, .. } => println!("merge     {path}"),
             Action::Delete { path } => println!("delete    {path}"),
+            Action::Chmod { path, executable } => {
+                println!(
+                    "chmod     {path} ({}x)",
+                    if *executable { "+" } else { "-" }
+                )
+            }
             Action::Conflict { path, reason, .. } => println!("conflict  {path}: {reason}"),
             Action::Skip { path, reason } => println!("keep      {path}: {reason}"),
         }
@@ -323,6 +329,12 @@ fn apply(root: &Path, plan: &Plan) -> Result<()> {
                 ..
             } => {
                 write_atomic(&root.join(path), content, *executable)?;
+            }
+            Action::Chmod { path, executable } => {
+                let file = root.join(path);
+                set_executable(&file, *executable)
+                    .into_diagnostic()
+                    .wrap_err_with(|| format!("cannot change the mode of {}", file.display()))?;
             }
             Action::Delete { path } => {
                 let file = root.join(path);
@@ -395,4 +407,22 @@ fn keep_mode(perms: fs::Permissions, executable: bool) -> fs::Permissions {
 #[cfg(not(unix))]
 fn keep_mode(perms: fs::Permissions, _: bool) -> fs::Permissions {
     perms
+}
+
+/// The executable bits on where readable, or all off.
+#[cfg(unix)]
+fn set_executable(path: &Path, executable: bool) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(path)?.permissions().mode();
+    let mode = if executable {
+        mode | (mode & 0o444) >> 2
+    } else {
+        mode & !0o111
+    };
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+}
+
+#[cfg(not(unix))]
+fn set_executable(_: &Path, _: bool) -> std::io::Result<()> {
+    Ok(())
 }

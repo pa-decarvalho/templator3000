@@ -41,6 +41,20 @@ pub fn diff(manifest: &Path, git: Git, path: Option<&str>) -> Result<()> {
             | Action::Merge { path, content, .. }
             | Action::Conflict { path, content, .. } => (path, content),
             Action::Delete { path } => (path, &empty),
+            Action::Chmod {
+                path: p,
+                executable,
+            } => {
+                if path.is_none_or(|wanted| wanted == p) {
+                    let (old, new) = if *executable {
+                        ("100644", "100755")
+                    } else {
+                        ("100755", "100644")
+                    };
+                    println!("--- a/{p}\n+++ b/{p}\nold mode {old}\nnew mode {new}");
+                }
+                continue;
+            }
             Action::Skip { .. } => continue,
         };
         // A binary conflict writes `<path>.tpl3k-new`: asked for `<path>`, it is shown too.
@@ -121,7 +135,8 @@ fn written_path(action: &Action) -> Option<&str> {
         Action::Write { path, .. }
         | Action::Merge { path, .. }
         | Action::Conflict { path, .. }
-        | Action::Delete { path } => Some(path),
+        | Action::Delete { path }
+        | Action::Chmod { path, .. } => Some(path),
         Action::Skip { .. } => None,
     }
 }

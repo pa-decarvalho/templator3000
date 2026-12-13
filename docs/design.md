@@ -61,7 +61,11 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - `tpl3k.lock` (written by the tool, committed) holds what the last sync
   applied: each layer with its answers (defaults included), each generated
   file with its owner, strategy, source path, the hash of the template's
-  rendering (the base of the next sync) and whether a conflict is open.
+  rendering (the base of the next sync), its executable bit and whether a
+  conflict is open.
+- The template changing a file's executable bit is a change of the file: the
+  bit is set on the local file (`chmod`), even when its content stays. The
+  local file's own bit is not tracked; on Windows, `chmod` does nothing.
 - The base's content is kept in the project's cache (`.tpl3k/cache/`, ignored
   by Git), named by its hash: see the decision below.
 - Per file, base (lock), target (new rendering) and local:
