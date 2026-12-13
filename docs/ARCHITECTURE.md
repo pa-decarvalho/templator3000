@@ -10,7 +10,7 @@ maintient des projets à partir d'un ou plusieurs templates. C'est une alternati
 
 | Problème de Copier | Réponse de tpl3k |
 | --- | --- |
-| Les réponses vivent dans un fichier généré, peu pratique à éditer | Un manifeste projet `tpl3k.toml`, écrit à la main, source de vérité unique |
+| Les réponses vivent dans un fichier généré, peu pratique à éditer | Un manifeste projet `.tpl3k/project.toml`, écrit à la main, source de vérité unique |
 | `copier update` exige un dépôt Git propre | Un lockfile + des bases rendues à la volée : merge à 3 voies fichier par fichier, indépendant de l'état Git |
 | Composer plusieurs templates est laborieux | Des couches ordonnées, des variables partagées, une propriété explicite des fichiers, des stratégies de fusion par fichier |
 
@@ -19,7 +19,7 @@ Toute la logique de merge se teste donc en mémoire.
 
 ### Principes
 
-- **Déclaratif** : on édite `tpl3k.toml`, puis `tpl3k sync` applique. Les questions interactives n'apparaissent que si une réponse manque.
+- **Déclaratif** : on édite `.tpl3k/project.toml`, puis `tpl3k sync` applique. Les questions interactives n'apparaissent que si une réponse manque.
 - **Idempotent** : deux `sync` d'affilée sans changement n'écrivent rien.
 - **Non destructif** : un fichier modifié localement n'est jamais écrasé en silence ; le pire cas est un conflit marqué.
 - **Prévisible** : `--dry-run` et `diff` montrent exactement ce qui sera écrit.
@@ -41,9 +41,9 @@ Dans les issues GitHub : les décisions ouvertes (label `question` : #2, #3, #4)
 
 | Concept | Définition |
 | --- | --- |
-| Template | Dépôt Git (ou dossier local) contenant `template.toml` et un dossier `files/`. Versionné par tags Git semver (`vX.Y.Z`). Un template par dépôt en v1. |
-| Manifeste projet | `tpl3k.toml` à la racine du projet qui hérite : liste ordonnée des couches, versions, réponses. Écrit et commité par l'humain. |
-| Lockfile | `tpl3k.lock` : état appliqué au dernier `sync` réussi (commits résolus, réponses effectives, empreinte de chaque fichier). Écrit par l'outil, commité. |
+| Template | Dépôt Git (ou dossier local) contenant `.tpl3k/template.toml` et un dossier `files/`. Versionné par tags Git semver (`vX.Y.Z`). Un template par dépôt en v1. |
+| Manifeste projet | `.tpl3k/project.toml` à la racine du projet qui hérite : liste ordonnée des couches, versions, réponses. Écrit et commité par l'humain. |
+| Lockfile | `.tpl3k/project.lock` : état appliqué au dernier `sync` réussi (commits résolus, réponses effectives, empreinte de chaque fichier). Écrit par l'outil, commité. |
 | Couche | Un template appliqué au projet. L'ordre dans le manifeste définit la priorité (la dernière gagne quand la surcharge est autorisée). |
 | Variable partagée | Valeur définie une fois dans `[vars]`, visible par toutes les couches qui ont une question du même nom. |
 | Rendu | Sortie d'un template pour un commit et des réponses donnés, produite dans un dossier temporaire, jamais directement dans le projet. |
@@ -57,9 +57,9 @@ Dans les issues GitHub : les décisions ouvertes (label `question` : #2, #3, #4)
 ## Formats de fichiers
 
 Les trois fichiers sont en TOML (manifeste de template : voir #3).
-`toml_edit` permet de réécrire `tpl3k.toml` en conservant commentaires et ordre.
+`toml_edit` permet de réécrire `.tpl3k/project.toml` en conservant commentaires et ordre.
 
-### Manifeste projet — `tpl3k.toml`
+### Manifeste projet — `.tpl3k/project.toml`
 
 ```toml
 # Shared values, visible to every layer that declares a question with the same name
@@ -98,7 +98,7 @@ Règles :
 - `version` accepte un tag exact, une plage semver, `branch = "main"` ou `rev = "<sha>"`.
 - `[files."<glob>"]` surcharge la stratégie du template, ou ignore des fichiers.
 
-### Manifeste de template — `template.toml`
+### Manifeste de template — `.tpl3k/template.toml`
 
 ```toml
 [template]
@@ -140,11 +140,11 @@ from = "<2.0"
 rename = { "setup.cfg" = "pyproject.toml" }
 ```
 
-- Arborescence : `template.toml` + `files/` (noms de fichiers et dossiers templatables).
+- Arborescence : `.tpl3k/template.toml` + `files/` (noms de fichiers et dossiers templatables).
 - Seuls les fichiers en `.j2` passent par le moteur ; le suffixe est retiré au rendu. Les autres sont copiés tels quels, ce qui évite d'échapper les `{{ }}` de GitLab CI ou Helm.
 - Types de questions : `string`, `int`, `bool`, `choice`, `multichoice`, `list`, `table`.
 
-### Lockfile — `tpl3k.lock`
+### Lockfile — `.tpl3k/project.lock`
 
 ```toml
 version = 1
@@ -181,7 +181,7 @@ Un cache local (`directories` → `~/.cache/tpl3k/`) garde les clones et les ren
 
 | Commande | Effet | Écrit |
 | --- | --- | --- |
-| `tpl3k init [src] [--adopt]` | Crée `tpl3k.toml`, pose les questions manquantes, lance `sync` | manifeste, projet, lock |
+| `tpl3k init [src] [--adopt]` | Crée `.tpl3k/project.toml`, pose les questions manquantes, lance `sync` | manifeste, projet, lock |
 | `tpl3k add <src> [--version] [--name]` | Ajoute une couche, pose ses questions, enregistre les réponses | manifeste |
 | `tpl3k remove <name>` | Retire une couche ; au `sync` suivant, ses fichiers non modifiés sont supprimés, les modifiés sont gardés et signalés | manifeste |
 | `tpl3k set <layer>.<key>=<value>` | Modifie une réponse (ou `vars.<key>`) | manifeste |
@@ -194,7 +194,7 @@ Un cache local (`directories` → `~/.cache/tpl3k/`) garde les clones et les ren
 | `tpl3k check` | Code retour non nul en cas de dérive ou de conflit ouvert (pour la CI) | rien |
 | `tpl3k render <src> <dest>` | Rendu brut d'un template, sans manifeste ni lock | dest |
 
-- Options globales : `--manifest <path>`, `--offline`, `--verbose`, `--color`, `--format json` (pour `status`, `outdated`, `check`).
+- Options globales : `--project <dir>`, `--offline`, `--verbose`, `--color`, `--format json` (pour `status`, `outdated`, `check`).
 - Codes retour : `0` succès, `1` erreur, `2` conflits écrits, `3` dérive détectée par `check`.
 
 ---
@@ -203,13 +203,13 @@ Un cache local (`directories` → `~/.cache/tpl3k/`) garde les clones et les ren
 
 `sync` ne lit jamais l'historique Git. Pour chaque fichier, il compare trois états : la **base** (reconstruite depuis le lock), la **cible** (rendue depuis le manifeste) et le **local**. Il n'écrit le lock qu'à la fin.
 
-1. **Charger** `tpl3k.toml` et `tpl3k.lock` (lock absent = premier sync, base vide).
+1. **Charger** `.tpl3k/project.toml` et `.tpl3k/project.lock` (lock absent = premier sync, base vide).
 2. **Résoudre** chaque couche : contrainte → commit, réponses (manifeste > vars > défaut > question), validation des types et des regex.
 3. **Récupérer** les sources : clone ou fetch dans le cache, checkout du commit résolu et du commit verrouillé.
 4. **Rendre** la base et la cible, couche par couche, dans des dossiers temporaires.
 5. **Composer** les couches de chaque côté selon les stratégies, pour obtenir un arbre base et un arbre cible uniques.
 6. **Comparer** base / cible / local pour chaque chemin (table ci-dessous) et écrire le résultat dans un staging.
-7. **Valider** : renommages atomiques du staging vers le projet, puis écriture de `tpl3k.lock`.
+7. **Valider** : renommages atomiques du staging vers le projet, puis écriture de `.tpl3k/project.lock`.
 
 `--dry-run` s'arrête après l'étape 6 et affiche le plan.
 

@@ -47,7 +47,20 @@ fn release(repo: &Path, line: &str, tag: &str) {
 
 fn manifest(project: &Path, src: &str, version: &str) {
     let text = format!("[[layers]]\nsrc = \"git+{src}\"\nversion = \"{version}\"\n");
-    fs::write(project.join("tpl3k.toml"), text).unwrap();
+    fs::create_dir_all(project.join(".tpl3k")).unwrap();
+    fs::write(project.join(".tpl3k/project.toml"), text).unwrap();
+}
+
+/// A fresh clone: only the manifest and the lock left in `.tpl3k/`.
+fn clone_only(project: &Path) {
+    for local in ["cache", "git", ".gitignore"] {
+        let path = project.join(".tpl3k").join(local);
+        if path.is_file() {
+            fs::remove_file(path).unwrap();
+        } else if path.exists() {
+            fs::remove_dir_all(path).unwrap();
+        }
+    }
 }
 
 fn read(dir: &Path, path: &str) -> String {
@@ -59,11 +72,12 @@ fn syncs_from_a_git_template() {
     let dir = tempfile::tempdir().unwrap();
     let (repo, project) = (dir.path().join("tpl"), dir.path().join("project"));
     fs::create_dir_all(repo.join("files")).unwrap();
+    fs::create_dir_all(repo.join(".tpl3k")).unwrap();
     fs::create_dir(&project).unwrap();
     let src = repo.to_string_lossy().replace('\\', "/");
     let spec =
         "[template]\nname = \"t\"\n[questions.greeting]\ntype = \"string\"\ndefault = \"hello\"\n";
-    fs::write(repo.join("template.toml"), spec).unwrap();
+    fs::write(repo.join(".tpl3k/template.toml"), spec).unwrap();
     fs::write(repo.join("files/run.sh"), "echo hi\n").unwrap();
     git(&repo, &["init", "-q"]);
     release(&repo, "v1.0", "v1.0.0");
@@ -73,7 +87,7 @@ fn syncs_from_a_git_template() {
     manifest(&project, &src, "~1.0");
     tpl3k(&project, &["sync"], 0);
     assert_eq!(read(&project, "hello.txt"), "hello\n-\n-\nv1.0\n");
-    let lock = read(&project, "tpl3k.lock");
+    let lock = read(&project, ".tpl3k/project.lock");
     assert!(
         lock.contains("resolved_version = \"v1.0.0\"\ncommit = \""),
         "{lock}"
@@ -101,7 +115,7 @@ fn syncs_from_a_git_template() {
 
     // Without the cache, the base is rendered again from the locked commit.
     release(&repo, "v1.2", "v1.2.0");
-    fs::remove_dir_all(project.join(".tpl3k")).unwrap();
+    clone_only(&project);
     manifest(&project, &src, "^1.2");
     let out = tpl3k(&project, &["sync"], 0);
     assert!(out.contains("merge     hello.txt"), "{out}");
@@ -124,22 +138,18 @@ fn syncs_from_a_git_template() {
         assert!(mode & 0o111 == 0, "{mode:o}");
     }
 
-    // A relative source is read from the manifest's folder; a fetch made by check alone
+    // A relative source is read from the project's root; a fetch made by check alone
     // leaves the folder ignored by Git.
-    fs::remove_dir_all(project.join(".tpl3k")).unwrap();
+    clone_only(&project);
     manifest(&project, "../tpl", "^1.3");
-    tpl3k(dir.path(), &["--manifest", "project/tpl3k.toml", "sync"], 0);
-    fs::remove_dir_all(project.join(".tpl3k")).unwrap();
-    let out = tpl3k(
-        dir.path(),
-        &["--manifest", "project/tpl3k.toml", "check"],
-        0,
-    );
+    tpl3k(dir.path(), &["--project", "project", "sync"], 0);
+    clone_only(&project);
+    let out = tpl3k(dir.path(), &["--project", "project", "check"], 0);
     assert_eq!(out, "In line with the templates.\n");
-    assert_eq!(read(&project, ".tpl3k/.gitignore"), "*\n");
+    assert_eq!(read(&project, ".tpl3k/.gitignore"), "/cache/\n/git/\n");
 
     // --offline: nothing to fetch from.
-    fs::remove_dir_all(project.join(".tpl3k")).unwrap();
+    clone_only(&project);
     tpl3k(&project, &["--offline", "sync"], 1);
     manifest(&project, &src, "^9");
     tpl3k(&project, &["sync"], 1);
@@ -150,11 +160,12 @@ fn outdated_and_upgrade() {
     let dir = tempfile::tempdir().unwrap();
     let (repo, project) = (dir.path().join("tpl"), dir.path().join("project"));
     fs::create_dir_all(repo.join("files")).unwrap();
+    fs::create_dir_all(repo.join(".tpl3k")).unwrap();
     fs::create_dir(&project).unwrap();
     let src = repo.to_string_lossy().replace('\\', "/");
     let spec =
         "[template]\nname = \"t\"\n[questions.greeting]\ntype = \"string\"\ndefault = \"hello\"\n";
-    fs::write(repo.join("template.toml"), spec).unwrap();
+    fs::write(repo.join(".tpl3k/template.toml"), spec).unwrap();
     fs::write(repo.join("files/run.sh"), "echo hi\n").unwrap();
     git(&repo, &["init", "-q"]);
     release(&repo, "v1.0", "v1.0.0");
@@ -169,7 +180,7 @@ fn outdated_and_upgrade() {
     // Within the range: the lock moves, the manifest stays.
     tpl3k(&project, &["upgrade"], 0);
     assert!(read(&project, "hello.txt").ends_with("v1.1\n"));
-    assert!(read(&project, "tpl3k.toml").contains("version = \"^1\""));
+    assert!(read(&project, ".tpl3k/project.toml").contains("version = \"^1\""));
     let out = tpl3k(&project, &["--format", "json", "outdated"], 0);
     assert!(
         out.contains("\"current\": \"v1.1.0\"") && out.contains("\"latest\": \"v2.0.0\""),
@@ -179,7 +190,7 @@ fn outdated_and_upgrade() {
     // --latest: the manifest's version too.
     let out = tpl3k(&project, &["upgrade", "--latest"], 0);
     assert!(out.starts_with("tpl: version = \"^2.0.0\"\n"), "{out}");
-    assert!(read(&project, "tpl3k.toml").contains("version = \"^2.0.0\""));
+    assert!(read(&project, ".tpl3k/project.toml").contains("version = \"^2.0.0\""));
     assert!(read(&project, "hello.txt").ends_with("v2.0\n"));
     assert_eq!(
         tpl3k(&project, &["outdated"], 0),
@@ -193,7 +204,7 @@ fn outdated_and_upgrade() {
     // No release tag: the default branch, compared by commit.
     git(&repo, &["tag", "-d", "v1.0.0", "v1.1.0", "v2.0.0"]);
     let text = format!("[[layers]]\nsrc = \"git+{src}\"\n");
-    fs::write(project.join("tpl3k.toml"), text).unwrap();
+    fs::write(project.join(".tpl3k/project.toml"), text).unwrap();
     tpl3k(&project, &["sync"], 0);
     fs::write(repo.join("files/run.sh"), "echo new\n").unwrap();
     git(&repo, &["commit", "-qam", "next"]);
@@ -209,21 +220,22 @@ fn init_pins_the_major_version() {
     let dir = tempfile::tempdir().unwrap();
     let (repo, project) = (dir.path().join("tpl"), dir.path().join("project"));
     fs::create_dir_all(repo.join("files")).unwrap();
+    fs::create_dir_all(repo.join(".tpl3k")).unwrap();
     fs::create_dir(&project).unwrap();
     let src = format!("git+{}", repo.to_string_lossy().replace('\\', "/"));
     let spec =
         "[template]\nname = \"t\"\n[questions.greeting]\ntype = \"string\"\ndefault = \"hello\"\n";
-    fs::write(repo.join("template.toml"), spec).unwrap();
+    fs::write(repo.join(".tpl3k/template.toml"), spec).unwrap();
     fs::write(repo.join("files/run.sh"), "echo hi\n").unwrap();
     git(&repo, &["init", "-q"]);
     release(&repo, "v1.0", "v1.0.0");
 
     let out = tpl3k(&project, &["init", &src], 0);
     assert!(
-        out.ends_with("version = \"^1.0.0\" in tpl3k.toml\n"),
+        out.ends_with("version = \"^1.0.0\" in .tpl3k/project.toml\n"),
         "{out}"
     );
-    assert!(read(&project, "tpl3k.toml").contains("version = \"^1.0.0\""));
+    assert!(read(&project, ".tpl3k/project.toml").contains("version = \"^1.0.0\""));
 
     // The template is read once from Git, even when the bases are rebuilt from it.
     fs::remove_dir_all(project.join(".tpl3k/cache")).unwrap();

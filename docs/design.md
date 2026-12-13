@@ -5,7 +5,7 @@ section by section; that file is deleted once everything has moved (#13).
 
 ## Templates
 
-A template is a folder (a Git repository from #9 on): `template.toml` and a
+A template is a folder (a Git repository from #9 on): `.tpl3k/template.toml` and a
 `files/` folder, rendered by `tpl3k-core` in memory, then written by the CLI.
 
 ```toml
@@ -46,8 +46,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   environment, undefined variables are errors. The output is deterministic:
   a Git layer's base is rendered again from the lock.
 - A rendered path is relative, `/` separated, without `.`, `..`, empty parts,
-  `\` or `:`, and is not tpl3k's own (`tpl3k.toml`, `tpl3k.lock`, under
-  `.tpl3k/`); two files rendering to one path, or a file to the folder of
+  `\` or `:`, and is not under tpl3k's own `.tpl3k/`; two files rendering to one path, or a file to the folder of
   another, are an error.
 - The executable bit is kept; symlinks are refused.
 - `tpl3k render <src> <dest>` renders a local template without manifest or
@@ -55,10 +54,10 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 
 ## Sync
 
-`tpl3k sync` brings the project in line with `tpl3k.toml`. `tpl3k-core` plans
+`tpl3k sync` brings the project in line with `.tpl3k/project.toml`. `tpl3k-core` plans
 (pure), the CLI shows the plan (`--dry-run`) or applies it.
 
-- `tpl3k.lock` (written by the tool, committed) holds what the last sync
+- `.tpl3k/project.lock` (written by the tool, committed) holds what the last sync
   applied: each layer with its answers (defaults included), each generated
   file with its owner, strategy, source path, the hash of the template's
   rendering (the base of the next sync), its executable bit and whether a
@@ -118,7 +117,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   way, else a semver range against the `[v]X.Y.Z` tags; a bare `X.Y.Z` is
   that version only, not `^X.Y.Z`), `branch` or `rev`, one of the three. No
   constraint: the highest release tag, else the default branch.
-- A relative source is read from the manifest's folder. Messages never show
+- A relative source is read from the project's root. Messages never show
   credentials written in a URL.
 - `init` from a Git template resolved to a release writes `version =
   "^X.Y.Z"`, as `cargo add` does: `upgrade` then keeps compatible versions
@@ -143,6 +142,23 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - `--verbose` prints each `git` command.
 
 ## Decisions
+
+### Every tpl3k file in .tpl3k/ (#32)
+
+A project keeps `.tpl3k/project.toml` and `.tpl3k/project.lock`, a template
+`.tpl3k/template.toml` (its files stay in `files/`): one folder, the same in
+both, and in it the names say what they are. `--project <dir>` (default `.`)
+names the project.
+
+- `.tpl3k/.gitignore` ignores only the local folders, `/cache/` and `/git/`
+  (an old `*` is replaced):
+  the manifest and the lock are committed. Deleting all of `.tpl3k/` loses
+  them; delete `cache/` or `git/` only.
+- A template that is itself a tpl3k project holds both files side by side.
+- Rendered paths may not write under `.tpl3k/`.
+- Rejected: `tpl3k.toml` and `tpl3k.lock` at the root with
+  `tpl3k-template.toml` (visible, as `Cargo.toml`), for one place in projects
+  and templates alike.
 
 ### The name: templator3000, command tpl3k (#2)
 
@@ -174,8 +190,8 @@ The work is in #11.
 ### The merge base lives in a cache (#8)
 
 The lock keeps only the base's hash; its content is stored at each sync in
-`.tpl3k/cache/<hash>`, in the project. `.tpl3k/.gitignore` (`*`) keeps the
-folder out of Git, as `.ruff_cache` or `.pytest_cache` do.
+`.tpl3k/cache/<hash>`, in the project. `.tpl3k/.gitignore` (`/cache/`, `/git/`)
+keeps it out of Git, as `.ruff_cache` or `.pytest_cache` do.
 
 - Rendering the locked commit again with the locked answers, as first
   planned, needs a Git source: a local folder template has no history, its
@@ -191,17 +207,17 @@ folder out of Git, as `.ruff_cache` or `.pytest_cache` do.
 
 ### Template manifest in TOML (#3)
 
-A template is described by `template.toml`, not YAML.
+A template is described by `.tpl3k/template.toml`, not YAML.
 
-- One format for the three files: `tpl3k.toml`, `template.toml`,
-  `tpl3k.lock`; one parser (`toml`, `toml_edit`).
+- One format for the three files: `project.toml`, `template.toml`,
+  `project.lock`; one parser (`toml`, `toml_edit`).
 - No YAML pitfalls (implicit types, `no` read as false).
 - Being close to `copier.yml` does not matter: compatibility with Copier is a
   v1 non-goal.
 
-### tpl3k writes into tpl3k.toml (#4)
+### tpl3k writes into the manifest (#4)
 
-`init`, `add` and `set` edit `tpl3k.toml` themselves, with `toml_edit`.
+`init`, `add` and `set` edit `.tpl3k/project.toml` themselves, with `toml_edit`.
 
 - The human still owns the file: they edit it by hand and commit it.
 - An edit changes only the keys it targets: comments, order and formatting of

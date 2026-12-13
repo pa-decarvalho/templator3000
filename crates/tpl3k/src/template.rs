@@ -9,7 +9,7 @@ use miette::{IntoDiagnostic, Result, WrapErr, miette};
 use tpl3k_core::model::{FileEntry, Question, QuestionType, TemplateSpec, Tree};
 
 pub fn read(src: &Path) -> Result<(TemplateSpec, Tree)> {
-    let spec_path = src.join("template.toml");
+    let spec_path = src.join(".tpl3k/template.toml");
     let text = fs::read_to_string(&spec_path)
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot read {}", spec_path.display()))?;

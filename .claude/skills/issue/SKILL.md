@@ -17,7 +17,7 @@ paste secrets or tokens; write the command that sets them
 - **Check the facts**: read what it touches (`crates/`,
   `docs/ARCHITECTURE.md`, related issues and PRs); state facts, not guesses.
 - **Structure**, short sections, only those that apply:
-  - the problem or need, with the evidence (command, `tpl3k.toml`, error);
+  - the problem or need, with the evidence (command, `.tpl3k/project.toml`, error);
   - what exists today (`path`, links), and the issue of the work it belongs
     to;
   - the idea or options, each with its trade-offs;
@@ -49,7 +49,7 @@ paste secrets or tokens; write the command that sets them
   `tpl3k-core`, or a fixture in `tests/fixtures/`) that shows the bug, run
   with `mise run test`.
 - Draft one comment for the user to approve:
-  - what is missing (version, `tpl3k.toml`, command, full output), when it
+  - what is missing (version, `.tpl3k/project.toml`, command, full output), when it
     cannot be reproduced;
   - else the diagnosis: cause, `path:line`, workaround if any;
   - the Assessment for a request;

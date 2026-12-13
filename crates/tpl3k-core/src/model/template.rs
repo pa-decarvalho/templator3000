@@ -1,4 +1,4 @@
-//! A template: `template.toml` and the files of its `files/` folder (docs/design.md, #3).
+//! A template: `.tpl3k/template.toml` and the files of its `files/` folder (docs/design.md, #3).
 
 use std::collections::BTreeMap;
 

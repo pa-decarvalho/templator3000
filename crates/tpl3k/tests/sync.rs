@@ -25,13 +25,13 @@ fn read(dir: &Path, path: &str) -> String {
 }
 
 fn set_python(dir: &Path, version: &str) {
-    let manifest = read(dir, "tpl3k.toml");
+    let manifest = read(dir, ".tpl3k/project.toml");
     let manifest = match manifest.find("[layers.answers]") {
         Some(i) => manifest[..i].to_string(),
         None => manifest,
     };
     let answers = format!("[layers.answers]\npython_version = \"{version}\"\n");
-    fs::write(dir.join("tpl3k.toml"), manifest + &answers).unwrap();
+    fs::write(dir.join(".tpl3k/project.toml"), manifest + &answers).unwrap();
 }
 
 #[test]
@@ -42,17 +42,19 @@ fn sync_writes_once_then_keeps_local_changes() {
     let out = tpl3k(d, &["init", FIXTURE]);
     assert!(out.contains("write     pyproject.toml"), "{out}");
     assert!(read(d, "pyproject.toml").contains(">=3.12"));
-    let lock = read(d, "tpl3k.lock");
-    assert_eq!(read(d, ".tpl3k/.gitignore"), "*\n");
+    let lock = read(d, ".tpl3k/project.lock");
+    assert_eq!(read(d, ".tpl3k/.gitignore"), "/cache/\n/git/\n");
     assert!(d.join(".tpl3k/cache").read_dir().unwrap().count() > 0);
     assert!(
         lock.contains("[files.\"src/my_app/__init__.py\"]"),
         "{lock}"
     );
 
-    // Two syncs in a row: the second writes nothing.
+    // Two syncs in a row: the second writes nothing, but replaces the old ignore-all rule.
+    fs::write(d.join(".tpl3k/.gitignore"), "*\n").unwrap();
     assert_eq!(tpl3k(d, &["sync"]), "Up to date.\n");
-    assert_eq!(read(d, "tpl3k.lock"), lock);
+    assert_eq!(read(d, ".tpl3k/.gitignore"), "/cache/\n/git/\n");
+    assert_eq!(read(d, ".tpl3k/project.lock"), lock);
 
     // A new answer: the dry run shows it, writes nothing; the sync writes it.
     set_python(d, "3.13");
@@ -78,7 +80,7 @@ fn sync_writes_once_then_keeps_local_changes() {
     assert!(out.contains("conflict  pyproject.toml"), "{out}");
     let merged = read(d, "pyproject.toml");
     assert!(merged.contains("<<<<<<< local\nrequires-python = \">=3.10\"\n=======\nrequires-python = \">=3.12\"\n>>>>>>> template\n"), "{merged}");
-    assert!(read(d, "tpl3k.lock").contains("conflict = true"));
+    assert!(read(d, ".tpl3k/project.lock").contains("conflict = true"));
     assert_eq!(tpl3k(d, &["sync"]), "Up to date.\n");
 
     // Deleted locally: reported once, never written again.
@@ -97,21 +99,26 @@ fn sync_writes_once_then_keeps_local_changes() {
     // --restore brings it back; a file that is there cannot be restored.
     let out = tpl3k(d, &["sync", "--restore", "./.gitlab-ci.yml"]);
     assert!(out.contains("write     .gitlab-ci.yml"), "{out}");
-    assert!(!read(d, "tpl3k.lock").contains("deleted = true"));
+    assert!(!read(d, ".tpl3k/project.lock").contains("deleted = true"));
     tpl3k_code(d, &["sync", "--restore", ".gitlab-ci.yml"], 1);
 }
 
 #[test]
-fn init_stores_src_from_the_manifest_folder() {
+fn init_stores_src_from_the_project_root() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     fs::create_dir_all(d.join("tpl/files")).unwrap();
-    fs::write(d.join("tpl/template.toml"), "[template]\nname = \"tpl\"\n").unwrap();
+    fs::create_dir_all(d.join("tpl/.tpl3k")).unwrap();
+    fs::write(
+        d.join("tpl/.tpl3k/template.toml"),
+        "[template]\nname = \"tpl\"\n",
+    )
+    .unwrap();
     fs::write(d.join("tpl/files/x"), "x\n").unwrap();
-    fs::create_dir(d.join("proj")).unwrap();
 
-    tpl3k(d, &["--manifest", "proj/tpl3k.toml", "init", "tpl"]);
-    assert!(read(d, "proj/tpl3k.toml").contains("src = \"../tpl\""));
+    // The project's folder does not exist yet.
+    tpl3k(d, &["--project", "proj", "init", "tpl"]);
+    assert!(read(d, "proj/.tpl3k/project.toml").contains("src = \"../tpl\""));
     assert_eq!(read(d, "proj/x"), "x\n");
     assert_eq!(tpl3k(&d.join("proj"), &["sync"]), "Up to date.\n");
 }

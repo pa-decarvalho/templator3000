@@ -16,9 +16,9 @@ use tpl3k_core::{render, resolve};
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
-    /// Project manifest
-    #[arg(long, global = true, default_value = "tpl3k.toml")]
-    manifest: PathBuf,
+    /// Project folder, the one that holds .tpl3k/
+    #[arg(long, global = true, default_value = ".")]
+    project: PathBuf,
     /// Use only the local cache, never the network
     #[arg(long, global = true)]
     offline: bool,
@@ -42,7 +42,7 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Create tpl3k.toml; with a template, ask the missing answers, then sync
+    /// Create .tpl3k/project.toml; with a template, ask the missing answers, then sync
     Init {
         /// Template to use as the first layer
         src: Option<String>,
@@ -110,22 +110,29 @@ fn run(cli: Cli) -> Result<u8> {
         upgrade: false,
     };
     let conflicts = |written: bool| if written { 2 } else { 0 };
+    let manifest = &if cli.project == Path::new(".") {
+        PathBuf::from(sync::MANIFEST)
+    } else {
+        cli.project.join(sync::MANIFEST)
+    };
     match cli.command {
         Command::Init { src, adopt } => {
             if adopt {
                 bail!("init --adopt is not implemented yet (#11)");
             }
-            let src = src.map(|s| relative_to_manifest(&cli.manifest, s));
-            init(&cli.manifest, src.as_deref())?;
+            // The folder exists before the source is stored relative to it.
+            std::fs::create_dir_all(&cli.project).into_diagnostic()?;
+            let src = src.map(|s| relative_to_root(&cli.project, s));
+            init(manifest, src.as_deref())?;
             if src.is_none() {
                 return Ok(0);
             }
-            let written = sync::sync(&cli.manifest, false, false, git, None).map_err(|e| {
-                let path = cli.manifest.display();
+            let written = sync::sync(manifest, false, false, git, None).map_err(|e| {
+                let path = manifest.display();
                 e.wrap_err(format!("{path} was created: fix it, then run `tpl3k sync`"))
             })?;
             // The project is generated: a manifest left without `version` is only a warning.
-            if let Err(e) = pin_major(&cli.manifest) {
+            if let Err(e) = pin_major(manifest) {
                 eprintln!("warning: {e:?}");
             }
             Ok(conflicts(written))
@@ -141,28 +148,23 @@ fn run(cli: Cli) -> Result<u8> {
                 bail!("sync --layer is not implemented yet (#10)");
             }
             let restore = restore.as_deref().map(project_path);
-            sync::sync(&cli.manifest, dry_run, no_input, git, restore.as_deref()).map(conflicts)
+            sync::sync(manifest, dry_run, no_input, git, restore.as_deref()).map(conflicts)
         }
-        Command::Status => inspect::status(&cli.manifest, cli.format).map(|()| 0),
-        Command::Diff { path } => inspect::diff(
-            &cli.manifest,
-            git,
-            path.as_deref().map(project_path).as_deref(),
-        )
-        .map(|()| 0),
-        Command::Resolve { path } => {
-            inspect::resolve(&cli.manifest, &project_path(&path)).map(|()| 0)
+        Command::Status => inspect::status(manifest, cli.format).map(|()| 0),
+        Command::Diff { path } => {
+            inspect::diff(manifest, git, path.as_deref().map(project_path).as_deref()).map(|()| 0)
         }
+        Command::Resolve { path } => inspect::resolve(manifest, &project_path(&path)).map(|()| 0),
         Command::Check => {
-            inspect::check(&cli.manifest, git, cli.format).map(|drift| if drift { 3 } else { 0 })
+            inspect::check(manifest, git, cli.format).map(|drift| if drift { 3 } else { 0 })
         }
-        Command::Outdated => upgrade::outdated(&cli.manifest, git, cli.format).map(|()| 0),
+        Command::Outdated => upgrade::outdated(manifest, git, cli.format).map(|()| 0),
         Command::Upgrade { name, latest } => {
             let git = git::Git {
                 upgrade: true,
                 ..git
             };
-            upgrade::upgrade(&cli.manifest, git, name.as_deref(), latest).map(conflicts)
+            upgrade::upgrade(manifest, git, name.as_deref(), latest).map(conflicts)
         }
         Command::Add { .. } | Command::Remove { .. } | Command::Set { .. } => todo_in(10),
     }
@@ -207,7 +209,8 @@ fn pin_major(manifest_path: &Path) -> Result<()> {
 fn init(path: &Path, src: Option<&str>) -> Result<()> {
     let manifest = ManifestFile::new(src);
     // create_new: never overwrite an existing manifest.
-    std::fs::File::create_new(path)
+    std::fs::create_dir_all(path.parent().unwrap_or(path))
+        .and_then(|()| std::fs::File::create_new(path))
         .and_then(|mut f| std::io::Write::write_all(&mut f, manifest.to_string().as_bytes()))
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot create {}", path.display()))?;
@@ -215,10 +218,10 @@ fn init(path: &Path, src: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// A local `src` is given from the current folder, but the manifest stores it from its own
-/// folder, where `sync` reads it.
-fn relative_to_manifest(manifest: &Path, src: String) -> String {
-    let dir = manifest.parent().filter(|d| !d.as_os_str().is_empty());
+/// A local `src` is given from the current folder, but the manifest stores it from the
+/// project's root, where `sync` reads it.
+fn relative_to_root(root: &Path, src: String) -> String {
+    let dir = Some(root).filter(|d| *d != Path::new("."));
     let local = !git::is_git(&src) && Path::new(&src).is_relative();
     let (Some(dir), true) = (dir, local) else {
         return src;

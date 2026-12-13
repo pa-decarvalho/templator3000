@@ -22,7 +22,7 @@ pub enum Error {
     #[diagnostic(code(tpl3k::manifest::layer_ref))]
     LayerRef(String),
 
-    #[error("invalid template.toml: {0}")]
+    #[error("invalid .tpl3k/template.toml: {0}")]
     #[diagnostic(code(tpl3k::template::invalid))]
     TemplateSpec(#[source] toml::de::Error),
 
@@ -73,7 +73,7 @@ pub enum Error {
         code(tpl3k::render::path),
         help(
             "a rendered path is relative, `/` separated, without `.`, `..` or empty parts, and \
-              not tpl3k.toml, tpl3k.lock or under .tpl3k/"
+              not under .tpl3k/"
         )
     )]
     InvalidPath(String),
@@ -86,10 +86,10 @@ pub enum Error {
         second: String,
     },
 
-    #[error("invalid tpl3k.lock: {0}")]
+    #[error("invalid .tpl3k/project.lock: {0}")]
     #[diagnostic(
         code(tpl3k::lock::invalid),
-        help("tpl3k.lock is written by tpl3k: restore it from git rather than edit it")
+        help(".tpl3k/project.lock is written by tpl3k: restore it from git rather than edit it")
     )]
     Lock(#[source] toml::de::Error),
 
