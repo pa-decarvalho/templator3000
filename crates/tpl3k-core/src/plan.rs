@@ -175,7 +175,7 @@ pub fn plan(
                 (Some(b), Some(_)) => {
                     let merged = merge(inputs.bases.get(&b.hash).map_or(&[][..], |c| c));
                     let is_target = matches!(actions.last(),
-                        Some(Action::Merge { content, .. }) if *content == entry.content);
+                        Some(Action::Merge { content, .. }) if lf(content) == lf(&entry.content));
                     Entry {
                         conflict: merged.conflict || (b.conflict && !is_target),
                         ..merged
@@ -372,9 +372,12 @@ pub fn resolve(
     let Some(file) = lock.files.get_mut(path).filter(|f| f.conflict) else {
         return fail("no open conflict");
     };
-    let text = local.map(String::from_utf8_lossy).unwrap_or_default();
-    let marker = |l: &str| l.starts_with("<<<<<<< ") || l == "=======" || l.starts_with(">>>>>>> ");
-    if text.lines().any(|l| marker(l.trim_end_matches('\r'))) {
+    let Some(local) = local else {
+        return fail("the file is gone: `tpl3k sync --restore` writes the template's version");
+    };
+    // `=======` alone is also a Markdown heading underline: the outer markers decide.
+    let marker = |l: &str| l.starts_with("<<<<<<< ") || l.starts_with(">>>>>>> ");
+    if String::from_utf8_lossy(local).lines().any(marker) {
         return fail("conflict markers are still in the file");
     }
     if new_file_left {
@@ -382,6 +385,11 @@ pub fn resolve(
     }
     file.conflict = false;
     Ok(())
+}
+
+/// Text with LF line endings, to compare files whatever their line endings.
+fn lf(content: &[u8]) -> String {
+    String::from_utf8_lossy(content).replace("\r\n", "\n")
 }
 
 fn compile(rules: &IndexMap<String, FileRule>) -> Result<Vec<(GlobMatcher, Strategy)>, Error> {
@@ -736,10 +744,24 @@ mod tests {
         refused(&mut w.lock, "a", "1\n", false);
         let markers = w.text("d");
         refused(&mut w.lock, "d", &markers, false);
-        refused(&mut w.lock, "d", "fixed\r\n=======\r\n", false);
+        refused(&mut w.lock, "d", "fixed\r\n>>>>>>> template\r\n", false);
+        let err = resolve(&mut w.lock, "d", None, false).unwrap_err();
+        assert!(matches!(err, Error::CannotResolve { .. }), "{err}");
         refused(&mut w.lock, "d", "fixed\n", true);
         resolve(&mut w.lock, "d", Some(b"fixed\n"), false).unwrap();
         assert!(!w.lock.files["d"].conflict);
+    }
+
+    #[test]
+    fn a_conflict_closes_when_the_merge_gives_the_template() {
+        let (s, r) = (spec(""), IndexMap::new());
+        let mut w = World::with(&[("f", "local\r\n")]);
+        w.sync(&s, &tree(&[("f", "a\n")]), &r);
+        assert!(w.lock.files["f"].conflict);
+        // Fixed by hand to the next version, in CRLF: the next sync closes it.
+        w.set("f", "b\r\n");
+        assert_eq!(w.sync(&s, &tree(&[("f", "b\n")]), &r), ["merge f"]);
+        assert!(!w.lock.files["f"].conflict);
     }
 
     #[test]

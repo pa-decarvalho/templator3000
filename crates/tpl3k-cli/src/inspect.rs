@@ -4,7 +4,6 @@
 use std::path::Path;
 
 use miette::Result;
-use similar::TextDiff;
 use tpl3k_core::plan::{self, Action, State};
 
 use crate::Format;
@@ -43,15 +42,19 @@ pub fn diff(manifest: &Path, path: Option<&str>) -> Result<()> {
             Action::Delete { path } => (path, &empty),
             Action::Skip { .. } => continue,
         };
-        if path.is_some_and(|wanted| wanted != p) {
+        // A binary conflict writes `<path>.tpl3k-new`: asked for `<path>`, it is shown too.
+        let shown = |wanted: &str| p == wanted || *p == format!("{wanted}.tpl3k-new");
+        if path.is_some_and(|wanted| !shown(wanted)) {
             continue;
         }
         let old = prepared.local.get(p).unwrap_or(&empty);
         match (std::str::from_utf8(old), std::str::from_utf8(new)) {
             (Ok(old), Ok(new)) => {
-                let diff = TextDiff::from_lines(old, new);
-                let header = (format!("a/{p}"), format!("b/{p}"));
-                print!("{}", diff.unified_diff().header(&header.0, &header.1));
+                let mut options = diffy::DiffOptions::new();
+                options
+                    .set_original_filename(format!("a/{p}"))
+                    .set_modified_filename(format!("b/{p}"));
+                print!("{}", options.create_patch(old, new));
             }
             _ => println!("Binary files a/{p} and b/{p} differ"),
         }
@@ -78,7 +81,13 @@ pub fn resolve(manifest: &Path, path: &str) -> Result<()> {
 /// Returns whether the project drifted from its templates or has an open conflict.
 pub fn check(manifest: &Path, format: Format) -> Result<bool> {
     let prepared = prepare(manifest, true, None)?;
-    let mut drift: Vec<&str> = prepared.plan.actions.iter().map(action_path).collect();
+    // Skips write nothing: what they change is in the lock.
+    let mut drift: Vec<&str> = prepared
+        .plan
+        .actions
+        .iter()
+        .filter_map(written_path)
+        .collect();
     if prepared.lock_changes() {
         drift.push("tpl3k.lock");
     }
@@ -106,12 +115,12 @@ pub fn check(manifest: &Path, format: Format) -> Result<bool> {
     Ok(!drift.is_empty() || !conflicts.is_empty())
 }
 
-fn action_path(action: &Action) -> &str {
+fn written_path(action: &Action) -> Option<&str> {
     match action {
         Action::Write { path, .. }
         | Action::Merge { path, .. }
         | Action::Conflict { path, .. }
-        | Action::Delete { path }
-        | Action::Skip { path, .. } => path,
+        | Action::Delete { path } => Some(path),
+        Action::Skip { .. } => None,
     }
 }
