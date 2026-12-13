@@ -98,6 +98,12 @@ pub fn bump(constraint: Option<&str>, tag: &str) -> String {
     }
 }
 
+/// `^X.Y.Z` for a release tag, what `init` writes; none for any other tag.
+pub fn pin_major(tag: &str) -> Option<String> {
+    let version = semver::Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()?;
+    version.pre.is_empty().then(|| format!("^{version}"))
+}
+
 /// The higher of two tags by version (one may be a pre-release only a range can pick).
 pub fn highest(a: Option<String>, b: Option<String>) -> Option<String> {
     let version = |t: &Option<String>| {
@@ -320,6 +326,9 @@ default = ["a"]
         assert_eq!(bump(None, "2.0.0"), "^2.0.0");
         assert_eq!(bump(Some("1.4.0"), "v2.0.0"), "2.0.0");
         assert_eq!(bump(Some("=1.4.0"), "v2.0.0"), "=2.0.0");
+        assert_eq!(pin_major("v1.2.0").as_deref(), Some("^1.2.0"));
+        assert_eq!(pin_major("v2.0.0-rc.1"), None);
+        assert_eq!(pin_major("nightly"), None);
         assert_eq!(bump(Some("~1.4"), "v2.0.0"), "~2.0.0");
         let some = |s: &str| Some(s.to_owned());
         assert_eq!(

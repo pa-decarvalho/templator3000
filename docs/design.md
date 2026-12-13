@@ -120,6 +120,9 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   constraint: the highest release tag, else the default branch.
 - A relative source is read from the manifest's folder. Messages never show
   credentials written in a URL.
+- `init` from a Git template resolved to a release writes `version =
+  "^X.Y.Z"`, as `cargo add` does: `upgrade` then keeps compatible versions
+  (the same major; the same minor for 0.x).
 - The lock pins it (`resolved_version`, `commit`): `sync` keeps the locked
   commit while it answers the manifest, and fetches only when the manifest
   asks for something else or the commit is missing. Moving within the range
