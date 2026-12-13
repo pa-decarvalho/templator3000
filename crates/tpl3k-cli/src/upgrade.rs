@@ -19,25 +19,36 @@ pub fn outdated(manifest_path: &Path, git: Git, format: Format) -> Result<()> {
     let (_, lock) = read_lock(&root)?;
     let mut rows = Vec::new();
     for layer in manifest.manifest().layers.iter().filter(|l| is_git(&l.src)) {
-        let locked = lock.layers.iter().find(|l| l.name == layer.name());
+        // Locked from another source: nothing to compare with.
+        let locked = lock
+            .layers
+            .iter()
+            .find(|l| l.name == layer.name() && l.src == layer.src);
         let repo = git.repo(&root, &layer.src)?;
-        repo.fetch()?;
+        // --offline: what the last fetch brought.
+        if !git.offline {
+            repo.fetch()?;
+        }
         let short = |c: &str| c[..c.len().min(7)].to_owned();
+        let locked_commit = locked.and_then(|l| l.commit.as_deref()).map(short);
+        let head = |rev: &str| -> Result<Option<String>> { Ok(Some(short(&repo.commit(rev)?))) };
         let (current, wanted, latest) = match resolve::wanted(layer)? {
             Wanted::Tag(c) => {
                 let tags = repo.tags()?;
-                let current = locked.and_then(|l| l.resolved_version.clone());
                 let wanted = resolve::pick_tag(&layer.src, c, &tags)?;
-                let latest = resolve::pick_tag(&layer.src, None, &tags)?.or(wanted.clone());
-                (current, wanted, latest)
+                let latest = resolve::pick_tag(&layer.src, None, &tags)?;
+                if wanted.is_none() && latest.is_none() {
+                    // No release tag: the default branch, compared by commit.
+                    let head = head("refs/tpl3k/HEAD")?;
+                    (locked_commit, head.clone(), head)
+                } else {
+                    let current = locked.and_then(|l| l.resolved_version.clone());
+                    (current, wanted.clone(), resolve::highest(latest, wanted))
+                }
             }
             Wanted::Branch(b) => {
-                let head = Some(short(&repo.commit(&format!("refs/heads/{b}"))?));
-                (
-                    locked.and_then(|l| l.commit.as_deref()).map(short),
-                    head.clone(),
-                    head,
-                )
+                let head = head(&format!("refs/heads/{b}"))?;
+                (locked_commit, head.clone(), head)
             }
             Wanted::Rev(_) => continue,
         };
@@ -79,6 +90,7 @@ pub fn upgrade(manifest_path: &Path, git: Git, name: Option<&str>, latest: bool)
     {
         bail!("no layer named {name:?} in {}", manifest_path.display());
     }
+    let before = manifest.to_string();
     if latest {
         let root = sync::root(manifest_path);
         let mut changed = false;
@@ -96,22 +108,28 @@ pub fn upgrade(manifest_path: &Path, git: Git, name: Option<&str>, latest: bool)
             };
             let repo = git.repo(&root, &layer.src)?;
             repo.fetch()?;
-            let Some(tag) = resolve::pick_tag(&layer.src, None, &repo.tags()?)? else {
-                println!("{}: no release tag", layer.name());
+            let tags = repo.tags()?;
+            let wanted = resolve::pick_tag(&layer.src, constraint, &tags)?;
+            let latest = resolve::pick_tag(&layer.src, None, &tags)?;
+            // Already on the newest release, or past it with a pre-release: nothing to write.
+            if resolve::highest(latest.clone(), wanted.clone()) == wanted {
                 continue;
-            };
-            let version = resolve::bump(constraint, &tag);
-            if constraint != Some(version.as_str()) {
-                println!("{}: version = {version:?}", layer.name());
-                manifest.set_version(index, &version);
-                changed = true;
             }
+            let version = resolve::bump(constraint, &latest.expect("higher than wanted"));
+            println!("{}: version = {version:?}", layer.name());
+            manifest.set_version(index, &version);
+            changed = true;
         }
         if changed {
             write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
         }
     }
-    sync::sync(manifest_path, false, false, git, None)
+    let synced = sync::sync(manifest_path, false, false, git, None);
+    // A failed sync puts the manifest back, in line with the lock.
+    if synced.is_err() && manifest.to_string() != before {
+        write_atomic(manifest_path, before.as_bytes(), false)?;
+    }
+    synced
 }
 
 fn read_manifest(path: &Path) -> Result<ManifestFile> {

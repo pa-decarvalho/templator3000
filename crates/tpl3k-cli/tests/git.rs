@@ -185,5 +185,21 @@ fn outdated_and_upgrade() {
         tpl3k(&project, &["outdated"], 0),
         "Every layer is up to date.\n"
     );
+    let out = tpl3k(&project, &["--offline", "outdated"], 0);
+    assert_eq!(out, "Every layer is up to date.\n");
+    assert!(!tpl3k(&project, &["upgrade", "--latest"], 0).contains("version ="));
     tpl3k(&project, &["upgrade", "nope"], 1);
+
+    // No release tag: the default branch, compared by commit.
+    git(&repo, &["tag", "-d", "v1.0.0", "v1.1.0", "v2.0.0"]);
+    let text = format!("[[layers]]\nsrc = \"git+{src}\"\n");
+    fs::write(project.join("tpl3k.toml"), text).unwrap();
+    tpl3k(&project, &["sync"], 0);
+    fs::write(repo.join("files/run.sh"), "echo new\n").unwrap();
+    git(&repo, &["commit", "-qam", "next"]);
+    let out = tpl3k(&project, &["outdated"], 0);
+    assert!(
+        out.starts_with("tpl: ") && !out.contains("up to date"),
+        "{out}"
+    );
 }

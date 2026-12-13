@@ -89,11 +89,22 @@ pub fn still_locked(layer: &Layer, locked: &LockLayer) -> bool {
 pub fn bump(constraint: Option<&str>, tag: &str) -> String {
     let bare = |s: &str| s.strip_prefix('v').unwrap_or(s).to_owned();
     let exact = constraint.is_some_and(|c| semver::Version::parse(&bare(c)).is_ok());
-    if exact {
-        bare(tag)
-    } else {
-        format!("^{}", bare(tag))
+    // `=` and `~` are kept; anything else becomes a caret range.
+    let op = constraint.and_then(|c| ["=", "~"].into_iter().find(|op| c.starts_with(op)));
+    match (exact, op) {
+        (true, _) => bare(tag),
+        (false, Some(op)) => format!("{op}{}", bare(tag)),
+        (false, None) => format!("^{}", bare(tag)),
     }
+}
+
+/// The higher of two tags by version (one may be a pre-release only a range can pick).
+pub fn highest(a: Option<String>, b: Option<String>) -> Option<String> {
+    let version = |t: &Option<String>| {
+        let t = t.as_deref()?;
+        semver::Version::parse(t.strip_prefix('v').unwrap_or(t)).ok()
+    };
+    if version(&a) >= version(&b) { a } else { b }
 }
 
 fn version_error(src: &str, reason: &str) -> Error {
@@ -308,6 +319,14 @@ default = ["a"]
         assert_eq!(bump(Some("^1.2"), "v2.0.0"), "^2.0.0");
         assert_eq!(bump(None, "2.0.0"), "^2.0.0");
         assert_eq!(bump(Some("1.4.0"), "v2.0.0"), "2.0.0");
+        assert_eq!(bump(Some("=1.4.0"), "v2.0.0"), "=2.0.0");
+        assert_eq!(bump(Some("~1.4"), "v2.0.0"), "~2.0.0");
+        let some = |s: &str| Some(s.to_owned());
+        assert_eq!(
+            highest(some("v1.9.0"), some("v2.0.0-rc.1")),
+            some("v2.0.0-rc.1")
+        );
+        assert_eq!(highest(some("v2.0.0"), None), some("v2.0.0"));
     }
 
     #[test]
