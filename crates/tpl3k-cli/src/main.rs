@@ -124,6 +124,7 @@ fn run(cli: Cli) -> Result<u8> {
                 let path = cli.manifest.display();
                 e.wrap_err(format!("{path} was created: fix it, then run `tpl3k sync`"))
             })?;
+            pin_major(&cli.manifest)?;
             Ok(conflicts(written))
         }
         Command::Render { src, dest } => render(&src, &dest).map(|()| 0),
@@ -171,6 +172,31 @@ fn render(src: &Path, dest: &Path) -> Result<()> {
     let tree = render::render(&spec, &files, &answers)?;
     template::write(dest, &tree)?;
     println!("Rendered {} files into {}", tree.len(), dest.display());
+    Ok(())
+}
+
+/// After `init` from a Git template resolved to a release: `version = "^X.Y.Z"`, so that
+/// `upgrade` stays on that major version, as `cargo add` does.
+fn pin_major(manifest_path: &Path) -> Result<()> {
+    let text = std::fs::read_to_string(manifest_path).into_diagnostic()?;
+    let mut manifest = ManifestFile::parse(&text)?;
+    let (_, lock) = sync::read_lock(&sync::root(manifest_path))?;
+    let (Some(layer), Some(locked)) = (manifest.manifest().layers.first(), lock.layers.first())
+    else {
+        return Ok(());
+    };
+    let Some(tag) = &locked.resolved_version else {
+        return Ok(());
+    };
+    let free = layer.version.is_none() && layer.branch.is_none() && layer.rev.is_none();
+    if let Some(version) = resolve::pin_major(tag)
+        && git::is_git(&layer.src)
+        && free
+    {
+        manifest.set_version(0, &version);
+        sync::write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
+        println!("version = {version:?} in {}", manifest_path.display());
+    }
     Ok(())
 }
 

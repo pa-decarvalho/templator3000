@@ -203,3 +203,41 @@ fn outdated_and_upgrade() {
         "{out}"
     );
 }
+
+#[test]
+fn init_pins_the_major_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, project) = (dir.path().join("tpl"), dir.path().join("project"));
+    fs::create_dir_all(repo.join("files")).unwrap();
+    fs::create_dir(&project).unwrap();
+    let src = format!("git+{}", repo.to_string_lossy().replace('\\', "/"));
+    let spec =
+        "[template]\nname = \"t\"\n[questions.greeting]\ntype = \"string\"\ndefault = \"hello\"\n";
+    fs::write(repo.join("template.toml"), spec).unwrap();
+    fs::write(repo.join("files/run.sh"), "echo hi\n").unwrap();
+    git(&repo, &["init", "-q"]);
+    release(&repo, "v1.0", "v1.0.0");
+
+    let out = tpl3k(&project, &["init", &src], 0);
+    assert!(
+        out.ends_with("version = \"^1.0.0\" in tpl3k.toml\n"),
+        "{out}"
+    );
+    assert!(read(&project, "tpl3k.toml").contains("version = \"^1.0.0\""));
+
+    // The template is read once from Git, even when the bases are rebuilt from it.
+    fs::remove_dir_all(project.join(".tpl3k/cache")).unwrap();
+    fs::write(project.join("hello.txt"), "hi\n-\n-\nv1.0\n").unwrap();
+    let out = Command::cargo_bin("tpl3k")
+        .unwrap()
+        .current_dir(&project)
+        .args(["--verbose", "sync"])
+        .assert()
+        .success();
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert_eq!(stderr.matches("ls-tree").count(), 1, "{stderr}");
+
+    // A new major release: upgrade stays on 1.x.
+    release(&repo, "v2.0", "v2.0.0");
+    assert_eq!(tpl3k(&project, &["upgrade"], 0), "Up to date.\n");
+}

@@ -150,11 +150,11 @@ pub fn prepare(
                 commit,
                 answers,
             };
-            Some((spec, tree, lock_layer, asked))
+            Some((spec, tree, lock_layer, asked, files))
         }
     };
 
-    let target = rendered.as_ref().map(|(spec, tree, layer, _)| Target {
+    let target = rendered.as_ref().map(|(spec, tree, layer, _, _)| Target {
         layer: layer.clone(),
         spec,
         tree,
@@ -180,6 +180,12 @@ pub fn prepare(
         && old.files.values().any(|f| !bases.contains_key(&f.hash))
     {
         let rebuilt = (|| -> Result<Tree> {
+            // The commit being synced: already read.
+            if let Some((spec, _, layer, _, files)) = &rendered
+                && layer.commit.as_ref() == Some(commit)
+            {
+                return Ok(render::render(spec, files, &locked.answers)?);
+            }
             let repo = git.repo(&root, &locked.src)?;
             if !repo.has(commit) {
                 repo.fetch()?;
@@ -201,7 +207,7 @@ pub fn prepare(
         restore,
     };
     let plan = plan::plan(target, &manifest.manifest().files, &old, inputs)?;
-    let rendered = rendered.map(|(_, tree, _, asked)| (tree, asked));
+    let rendered = rendered.map(|(_, tree, _, asked, _)| (tree, asked));
     Ok(Prepared {
         manifest,
         root,
