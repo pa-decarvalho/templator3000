@@ -99,6 +99,10 @@ pub fn plan(
                 }
                 (None, Some(l)) if l == new => (Some(new), false),
                 (None, Some(l)) if strategy == Strategy::CreateOnly => (Some(l), false),
+                (None, Some(_)) if strategy == Strategy::Overwrite => {
+                    actions.push(write(true));
+                    (Some(new), false)
+                }
                 (None, Some(_)) => {
                     let reason = "exists and differs from the template";
                     actions.push(Action::Conflict {
@@ -376,18 +380,35 @@ mod tests {
         let r = rules(
             "[files.\"i*\"]\nstrategy = \"ignore\"\n[files.\"*2\"]\nstrategy = \"overwrite\"\n",
         );
-        let mut files = local(&[("k", "mine"), ("m", "mine")]);
-        let v1 = tree(&[("o", "1"), ("k", "1"), ("m", "1"), ("i1", "1"), ("i2", "1")]);
+        let mut files = local(&[("k", "mine"), ("m", "mine"), ("x2", "mine")]);
+        let v1 = tree(&[
+            ("o", "1"),
+            ("k", "1"),
+            ("m", "1"),
+            ("i1", "1"),
+            ("i2", "1"),
+            ("x2", "1"),
+        ]);
         let p = sync(&s, &v1, &r, &Lock::default(), &mut files);
         // k exists: adopted as is; m exists and differs: conflict; i1 ignored; i2: the
-        // last matching rule wins, overwrite.
-        assert_eq!(kinds(&p), ["write i2", "conflict m", "write o"]);
+        // last matching rule wins, overwrite; x2 exists, overwrite: replaced.
+        assert_eq!(
+            kinds(&p),
+            ["write i2", "conflict m", "write o", "overwrite x2"]
+        );
         assert_eq!(files["k"], b"mine");
         assert!(!p.lock.files.contains_key("i1") && !p.lock.files.contains_key("m"));
 
         files.insert("o".into(), b"local".to_vec());
         files.insert("k".into(), b"local".to_vec());
-        let v2 = tree(&[("o", "2"), ("k", "2"), ("m", "1"), ("i1", "2"), ("i2", "1")]);
+        let v2 = tree(&[
+            ("o", "2"),
+            ("k", "2"),
+            ("m", "1"),
+            ("i1", "2"),
+            ("i2", "1"),
+            ("x2", "1"),
+        ]);
         let p2 = sync(&s, &v2, &r, &p.lock, &mut files);
         assert_eq!(kinds(&p2), ["conflict m", "overwrite o"]);
         assert_eq!(files["o"], b"2");

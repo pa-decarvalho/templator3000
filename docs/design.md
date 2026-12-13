@@ -67,7 +67,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   | --- | --- |
   | new, no local file | write |
   | new, local file equal | track it |
-  | new, local file different | conflict, local kept (`create-only`: tracked as is) |
+  | new, local file different | conflict, local kept (`create-only`: tracked as is; `overwrite`: replaced) |
   | local = base | write the target |
   | target = base, or local = target | nothing |
   | changed on both sides | conflict, local kept, base kept (merge: #8); `overwrite` writes |
@@ -80,6 +80,8 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - Every write goes to a temporary file renamed over the target; the lock is
   written last and only when it changed: an interrupted sync can be run
   again, and a second sync writes nothing.
+- The lock's paths are checked like rendered ones: a lock cannot make sync
+  touch a file outside the project.
 - Answers given at a prompt are saved in the layer's `answers`, so the next
   sync does not ask again; `--no-input` never asks.
 - One local layer for now: several layers come with #10, Git sources with #9.

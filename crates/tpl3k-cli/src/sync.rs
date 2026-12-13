@@ -23,7 +23,15 @@ pub fn sync(manifest_path: &Path, dry_run: bool, no_input: bool) -> Result<()> {
         _ => PathBuf::from("."),
     };
     let lock_path = root.join("tpl3k.lock");
-    let old_text = fs::read_to_string(&lock_path).ok();
+    let old_text = match fs::read_to_string(&lock_path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            return Err(e)
+                .into_diagnostic()
+                .wrap_err_with(|| format!("cannot read {}", lock_path.display()));
+        }
+    };
     let old = old_text
         .as_deref()
         .map(Lock::parse)
@@ -161,9 +169,17 @@ fn write_atomic(path: &Path, content: &[u8], executable: bool) -> Result<()> {
     let wrote = (|| -> std::io::Result<()> {
         let dir = path.parent().expect("has a parent");
         fs::create_dir_all(dir)?;
-        let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+        let existing = fs::metadata(path).ok().map(|m| m.permissions());
+        let mut builder = tempfile::Builder::new();
+        if existing.is_none() {
+            new_mode(&mut builder, executable);
+        }
+        let mut tmp = builder.tempfile_in(dir)?;
         tmp.write_all(content)?;
-        set_mode(tmp.as_file(), path, executable)?;
+        if let Some(perms) = existing {
+            tmp.as_file()
+                .set_permissions(keep_mode(perms, executable))?;
+        }
         tmp.persist(path)?;
         Ok(())
     })();
@@ -172,21 +188,33 @@ fn write_atomic(path: &Path, content: &[u8], executable: bool) -> Result<()> {
         .wrap_err_with(|| format!("cannot write {}", path.display()))
 }
 
-/// The temporary file is 0600: give it the mode of the file it replaces, else 0644, and
-/// the executable bits when asked.
+/// A new file: 0666 (0777 if executable) less the umask, as any tool would create it.
 #[cfg(unix)]
-fn set_mode(file: &fs::File, path: &Path, executable: bool) -> std::io::Result<()> {
+fn new_mode(builder: &mut tempfile::Builder, executable: bool) {
     use std::os::unix::fs::PermissionsExt;
-    let base = fs::metadata(path).map_or(0o644, |m| m.permissions().mode() & 0o7777);
-    let mode = if executable {
-        base | (base & 0o444) >> 2
+    builder.permissions(fs::Permissions::from_mode(if executable {
+        0o777
     } else {
-        base & !0o111
-    };
-    file.set_permissions(fs::Permissions::from_mode(mode))
+        0o666
+    }));
 }
 
 #[cfg(not(unix))]
-fn set_mode(_: &fs::File, _: &Path, _: bool) -> std::io::Result<()> {
-    Ok(())
+fn new_mode(_: &mut tempfile::Builder, _: bool) {}
+
+/// A replaced file keeps its mode, plus the executable bits where readable when asked.
+#[cfg(unix)]
+fn keep_mode(perms: fs::Permissions, executable: bool) -> fs::Permissions {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = perms.mode();
+    fs::Permissions::from_mode(if executable {
+        mode | (mode & 0o444) >> 2
+    } else {
+        mode
+    })
+}
+
+#[cfg(not(unix))]
+fn keep_mode(perms: fs::Permissions, _: bool) -> fs::Permissions {
+    perms
 }

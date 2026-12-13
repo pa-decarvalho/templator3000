@@ -75,3 +75,18 @@ fn sync_writes_once_then_keeps_local_changes() {
         "{out}"
     );
 }
+
+#[test]
+fn init_stores_src_from_the_manifest_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("tpl/files")).unwrap();
+    fs::write(d.join("tpl/template.toml"), "[template]\nname = \"tpl\"\n").unwrap();
+    fs::write(d.join("tpl/files/x"), "x\n").unwrap();
+    fs::create_dir(d.join("proj")).unwrap();
+
+    tpl3k(d, &["--manifest", "proj/tpl3k.toml", "init", "tpl"]);
+    assert!(read(d, "proj/tpl3k.toml").contains("src = \"../tpl\""));
+    assert_eq!(read(d, "proj/x"), "x\n");
+    assert_eq!(tpl3k(&d.join("proj"), &["sync"]), "Up to date.\n");
+}

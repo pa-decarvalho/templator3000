@@ -114,17 +114,32 @@ impl ManifestFile {
 
     /// Records an answer in `[layers.answers]` of the layer at `index`, the rest untouched.
     pub fn set_answer(&mut self, index: usize, key: &str, value: &toml::Value) {
-        let layer = self.doc["layers"]
-            .as_array_of_tables_mut()
-            .and_then(|layers| layers.get_mut(index))
-            .expect("the layer exists");
-        let answers = layer
-            .entry("answers")
-            .or_insert_with(toml_edit::table)
-            .as_table_mut()
-            .expect("answers is a table");
+        use toml_edit::{Item, TableLike};
+        // `[[layers]]`, or an inline `layers = [{ ... }]` whose answers must stay inline.
+        let (layer, inline): (&mut dyn TableLike, bool) = match &mut self.doc["layers"] {
+            Item::ArrayOfTables(layers) => {
+                (layers.get_mut(index).expect("the layer exists"), false)
+            }
+            Item::Value(toml_edit::Value::Array(layers)) => {
+                let layer = layers
+                    .get_mut(index)
+                    .and_then(toml_edit::Value::as_inline_table_mut);
+                (layer.expect("the layer exists"), true)
+            }
+            _ => unreachable!("parsed as a list of layers"),
+        };
+        if layer.get("answers").is_none() {
+            let empty = match inline {
+                true => toml_edit::value(toml_edit::InlineTable::new()),
+                false => toml_edit::table(),
+            };
+            layer.insert("answers", empty);
+        }
+        let answers = layer.get_mut("answers").and_then(Item::as_table_like_mut);
         let edited: toml_edit::Value = value.to_string().parse().expect("a TOML value");
-        answers[key] = toml_edit::value(edited);
+        answers
+            .expect("answers is a table")
+            .insert(key, toml_edit::value(edited));
         self.manifest.layers[index]
             .answers
             .insert(key.to_owned(), value.clone());
@@ -220,6 +235,27 @@ strategy = "ignore"
         assert_eq!(
             file.manifest().layers[1].answers["use_click"].as_bool(),
             Some(false)
+        );
+    }
+
+    #[test]
+    fn set_answer_in_inline_layers() {
+        let text = "layers = [{ src = \"a\" }, { src = \"b\", answers = { x = 1 } }]\n";
+        let mut file = ManifestFile::parse(text).unwrap();
+        file.set_answer(0, "y", &toml::Value::from(2));
+        file.set_answer(1, "z", &toml::Value::from(3));
+        let again = ManifestFile::parse(&file.to_string()).unwrap();
+        assert_eq!(
+            again.manifest().layers[0].answers["y"].as_integer(),
+            Some(2)
+        );
+        assert_eq!(
+            again.manifest().layers[1].answers["x"].as_integer(),
+            Some(1)
+        );
+        assert_eq!(
+            again.manifest().layers[1].answers["z"].as_integer(),
+            Some(3)
         );
     }
 
