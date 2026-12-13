@@ -144,3 +144,62 @@ fn syncs_from_a_git_template() {
     manifest(&project, &src, "^9");
     tpl3k(&project, &["sync"], 1);
 }
+
+#[test]
+fn outdated_and_upgrade() {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, project) = (dir.path().join("tpl"), dir.path().join("project"));
+    fs::create_dir_all(repo.join("files")).unwrap();
+    fs::create_dir(&project).unwrap();
+    let src = repo.to_string_lossy().replace('\\', "/");
+    let spec =
+        "[template]\nname = \"t\"\n[questions.greeting]\ntype = \"string\"\ndefault = \"hello\"\n";
+    fs::write(repo.join("template.toml"), spec).unwrap();
+    fs::write(repo.join("files/run.sh"), "echo hi\n").unwrap();
+    git(&repo, &["init", "-q"]);
+    release(&repo, "v1.0", "v1.0.0");
+    manifest(&project, &src, "^1");
+    tpl3k(&project, &["sync"], 0);
+    release(&repo, "v1.1", "v1.1.0");
+    release(&repo, "v2.0", "v2.0.0");
+
+    let out = tpl3k(&project, &["outdated"], 0);
+    assert_eq!(out, "tpl: v1.0.0 -> v1.1.0 (latest v2.0.0)\n");
+
+    // Within the range: the lock moves, the manifest stays.
+    tpl3k(&project, &["upgrade"], 0);
+    assert!(read(&project, "hello.txt").ends_with("v1.1\n"));
+    assert!(read(&project, "tpl3k.toml").contains("version = \"^1\""));
+    let out = tpl3k(&project, &["--format", "json", "outdated"], 0);
+    assert!(
+        out.contains("\"current\": \"v1.1.0\"") && out.contains("\"latest\": \"v2.0.0\""),
+        "{out}"
+    );
+
+    // --latest: the manifest's version too.
+    let out = tpl3k(&project, &["upgrade", "--latest"], 0);
+    assert!(out.starts_with("tpl: version = \"^2.0.0\"\n"), "{out}");
+    assert!(read(&project, "tpl3k.toml").contains("version = \"^2.0.0\""));
+    assert!(read(&project, "hello.txt").ends_with("v2.0\n"));
+    assert_eq!(
+        tpl3k(&project, &["outdated"], 0),
+        "Every layer is up to date.\n"
+    );
+    let out = tpl3k(&project, &["--offline", "outdated"], 0);
+    assert_eq!(out, "Every layer is up to date.\n");
+    assert!(!tpl3k(&project, &["upgrade", "--latest"], 0).contains("version ="));
+    tpl3k(&project, &["upgrade", "nope"], 1);
+
+    // No release tag: the default branch, compared by commit.
+    git(&repo, &["tag", "-d", "v1.0.0", "v1.1.0", "v2.0.0"]);
+    let text = format!("[[layers]]\nsrc = \"git+{src}\"\n");
+    fs::write(project.join("tpl3k.toml"), text).unwrap();
+    tpl3k(&project, &["sync"], 0);
+    fs::write(repo.join("files/run.sh"), "echo new\n").unwrap();
+    git(&repo, &["commit", "-qam", "next"]);
+    let out = tpl3k(&project, &["outdated"], 0);
+    assert!(
+        out.starts_with("tpl: ") && !out.contains("up to date"),
+        "{out}"
+    );
+}

@@ -2,6 +2,7 @@ mod git;
 mod inspect;
 mod sync;
 mod template;
+mod upgrade;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -106,6 +107,7 @@ fn run(cli: Cli) -> Result<u8> {
     let git = git::Git {
         offline: cli.offline,
         verbose: cli.verbose,
+        upgrade: false,
     };
     let conflicts = |written: bool| if written { 2 } else { 0 };
     match cli.command {
@@ -150,7 +152,14 @@ fn run(cli: Cli) -> Result<u8> {
         Command::Check => {
             inspect::check(&cli.manifest, git, cli.format).map(|drift| if drift { 3 } else { 0 })
         }
-        Command::Outdated | Command::Upgrade { .. } => todo_in(9),
+        Command::Outdated => upgrade::outdated(&cli.manifest, git, cli.format).map(|()| 0),
+        Command::Upgrade { name, latest } => {
+            let git = git::Git {
+                upgrade: true,
+                ..git
+            };
+            upgrade::upgrade(&cli.manifest, git, name.as_deref(), latest).map(conflicts)
+        }
         Command::Add { .. } | Command::Remove { .. } | Command::Set { .. } => todo_in(10),
     }
 }

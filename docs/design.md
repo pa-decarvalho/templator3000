@@ -129,6 +129,13 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   checkout. A file's executable bit is its Git mode (`100755`).
 - A missing merge base is rendered again from the locked commit with the
   locked answers.
+- `tpl3k outdated` lists the Git layers behind: the locked version, the one
+  `upgrade` gives (within the manifest's range) and the newest release
+  (`--format json` too). A branch layer compares commits; a rev never moves.
+- `tpl3k upgrade [<name>]` resolves the layers again within the manifest,
+  past the lock, then syncs. `--latest` first writes the newest release in
+  `version`: `^X.Y.Z`, or `X.Y.Z` when the old `version` was a bare version,
+  its comment kept.
 - `--offline` never fetches: what `.tpl3k/git/` lacks is an error.
 - `--verbose` prints each `git` command.
 

@@ -109,19 +109,20 @@ pub fn prepare(
                 let repo = git.repo(&root, &layer.src)?;
                 // The lock pins the revision; only a change in the manifest or `upgrade`
                 // moves it.
-                let (version, commit) = match locked.filter(|l| resolve::still_locked(layer, l)) {
-                    Some(l) => {
-                        let commit = l.commit.clone().expect("still_locked");
-                        if !repo.has(&commit) {
-                            repo.fetch()?;
+                let (version, commit) =
+                    match locked.filter(|l| !git.upgrade && resolve::still_locked(layer, l)) {
+                        Some(l) => {
+                            let commit = l.commit.clone().expect("still_locked");
+                            if !repo.has(&commit) {
+                                repo.fetch()?;
+                            }
+                            (l.resolved_version.clone(), commit)
                         }
-                        (l.resolved_version.clone(), commit)
-                    }
-                    None => {
-                        repo.fetch()?;
-                        repo.resolve(layer)?
-                    }
-                };
+                        None => {
+                            repo.fetch()?;
+                            repo.resolve(layer)?
+                        }
+                    };
                 let read = repo.read(&commit)?;
                 (version, Some(commit), read)
             } else {
