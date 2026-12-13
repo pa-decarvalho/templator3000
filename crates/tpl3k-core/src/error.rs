@@ -95,4 +95,7 @@ pub enum Error {
         help("tpl3k status lists the generated files")
     )]
     NothingToRestore(String),
+    #[error("{path}: {reason}")]
+    #[diagnostic(code(tpl3k::resolve))]
+    CannotResolve { path: String, reason: &'static str },
 }

@@ -7,29 +7,46 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use miette::{IntoDiagnostic, Result, WrapErr, bail};
-use tpl3k_core::model::{Lock, LockLayer, ManifestFile};
+use tpl3k_core::model::{Lock, LockLayer, ManifestFile, Tree};
 use tpl3k_core::plan::{self, Action, Inputs, Plan, Target};
 use tpl3k_core::{render, resolve};
 
 use crate::template;
 
-/// Returns whether conflicts were written. `restore`: a path relative to the project root.
-pub fn sync(
-    manifest_path: &Path,
-    dry_run: bool,
-    no_input: bool,
-    restore: Option<&str>,
-) -> Result<bool> {
-    let text = fs::read_to_string(manifest_path)
-        .into_diagnostic()
-        .wrap_err_with(|| format!("cannot read {}", manifest_path.display()))?;
-    let mut manifest = ManifestFile::parse(&text)?;
-    let root = match manifest_path.parent() {
+/// Everything a sync works from, and its plan: `sync` applies it, `diff` and `check` only
+/// read it.
+pub struct Prepared {
+    manifest: ManifestFile,
+    pub root: PathBuf,
+    old_text: Option<String>,
+    /// The new rendering, and the answers given at a prompt.
+    rendered: Option<(Tree, Vec<(String, toml::Value)>)>,
+    /// The project's files that the plan looks at.
+    pub local: BTreeMap<String, Vec<u8>>,
+    pub plan: Plan,
+}
+
+impl Prepared {
+    /// Whether the lock would change.
+    pub fn lock_changes(&self) -> bool {
+        let empty = self.plan.lock.layers.is_empty() && self.plan.lock.files.is_empty();
+        let text = self.plan.lock.to_string();
+        self.old_text.as_deref() != Some(text.as_str()) && !(self.old_text.is_none() && empty)
+    }
+}
+
+/// The project's root: the manifest's folder.
+pub fn root(manifest_path: &Path) -> PathBuf {
+    match manifest_path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
         _ => PathBuf::from("."),
-    };
+    }
+}
+
+/// The lock's text and content; none yet: empty.
+pub fn read_lock(root: &Path) -> Result<(Option<String>, Lock)> {
     let lock_path = root.join("tpl3k.lock");
-    let old_text = match fs::read_to_string(&lock_path) {
+    let text = match fs::read_to_string(&lock_path) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => {
@@ -38,11 +55,40 @@ pub fn sync(
                 .wrap_err_with(|| format!("cannot read {}", lock_path.display()));
         }
     };
-    let old = old_text
+    let lock = text
         .as_deref()
         .map(Lock::parse)
         .transpose()?
         .unwrap_or_default();
+    Ok((text, lock))
+}
+
+/// The project's files among `paths`, those that exist.
+pub fn read_local(
+    root: &Path,
+    paths: impl IntoIterator<Item = String>,
+) -> Result<BTreeMap<String, Vec<u8>>> {
+    let mut local = BTreeMap::new();
+    for path in paths {
+        let file = root.join(&path);
+        if file.is_file() {
+            let content = fs::read(&file)
+                .into_diagnostic()
+                .wrap_err_with(|| format!("cannot read {}", file.display()))?;
+            local.insert(path, content);
+        }
+    }
+    Ok(local)
+}
+
+/// Renders the manifest's layer and plans against the lock and the project. Writes nothing.
+pub fn prepare(manifest_path: &Path, no_input: bool, restore: Option<&str>) -> Result<Prepared> {
+    let text = fs::read_to_string(manifest_path)
+        .into_diagnostic()
+        .wrap_err_with(|| format!("cannot read {}", manifest_path.display()))?;
+    let manifest = ManifestFile::parse(&text)?;
+    let root = root(manifest_path);
+    let (old_text, old) = read_lock(&root)?;
 
     let layers = &manifest.manifest().layers;
     if layers.len() > 1 {
@@ -86,21 +132,11 @@ pub fn sync(
         spec,
         tree,
     });
-    let mut local = BTreeMap::new();
-    for path in plan::paths(target.as_ref(), &old) {
-        let file = root.join(&path);
-        if file.is_file() {
-            let content = fs::read(&file)
-                .into_diagnostic()
-                .wrap_err_with(|| format!("cannot read {}", file.display()))?;
-            local.insert(path, content);
-        }
-    }
+    let local = read_local(&root, plan::paths(target.as_ref(), &old))?;
     // The cache only gives bases: without it, files changed on both sides are conflicts.
-    let cache = root.join(".tpl3k/cache");
     let mut bases = BTreeMap::new();
     for base in old.files.values() {
-        match fs::read(cache.join(blob_name(&base.hash))) {
+        match fs::read(root.join(CACHE).join(blob_name(&base.hash))) {
             Ok(content) => {
                 bases.insert(base.hash.clone(), content);
             }
@@ -117,24 +153,50 @@ pub fn sync(
         restore,
     };
     let plan = plan::plan(target, &manifest.manifest().files, &old, inputs)?;
-    print(&plan);
+    let rendered = rendered.map(|(_, tree, _, asked)| (tree, asked));
+    Ok(Prepared {
+        manifest,
+        root,
+        old_text,
+        rendered,
+        local,
+        plan,
+    })
+}
+
+const CACHE: &str = ".tpl3k/cache";
+
+/// Returns whether conflicts were written. `restore`: a path relative to the project root.
+pub fn sync(
+    manifest_path: &Path,
+    dry_run: bool,
+    no_input: bool,
+    restore: Option<&str>,
+) -> Result<bool> {
+    let mut prepared = prepare(manifest_path, no_input, restore)?;
+    print(&prepared.plan);
     if dry_run {
         println!("Dry run: nothing written.");
         return Ok(false);
     }
 
     // Answers given at a prompt go to the manifest, so the next sync does not ask again.
-    if let Some((_, _, _, asked)) = &rendered
+    if let Some((_, asked)) = &prepared.rendered
         && !asked.is_empty()
     {
         for (name, value) in asked {
-            manifest.set_answer(0, name, value);
+            prepared.manifest.set_answer(0, name, value);
         }
-        write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
+        write_atomic(
+            manifest_path,
+            prepared.manifest.to_string().as_bytes(),
+            false,
+        )?;
     }
-    apply(&root, &plan)?;
+    let Prepared { root, plan, .. } = &prepared;
+    apply(root, plan)?;
     // The renderings are the bases of the next sync.
-    if let Some((_, tree, _, _)) = &rendered {
+    if let Some((tree, _)) = &prepared.rendered {
         // Git ignores the whole folder, without a line in the project's .gitignore.
         let ignore = root.join(".tpl3k/.gitignore");
         if !ignore.exists()
@@ -143,7 +205,9 @@ pub fn sync(
             eprintln!("warning: {e:?}");
         }
         for entry in tree.values() {
-            let blob = cache.join(blob_name(&plan::hash(&entry.content)));
+            let blob = root
+                .join(CACHE)
+                .join(blob_name(&plan::hash(&entry.content)));
             if !blob.exists()
                 && let Err(e) = write_atomic(&blob, &entry.content, false)
             {
@@ -151,14 +215,16 @@ pub fn sync(
             }
         }
     }
-    let lock_text = plan.lock.to_string();
-    let empty = plan.lock.layers.is_empty() && plan.lock.files.is_empty();
-    if old_text.as_deref() != Some(lock_text.as_str()) && !(old_text.is_none() && empty) {
+    if prepared.lock_changes() {
         // Last: an interrupted sync can be run again.
-        write_atomic(&lock_path, lock_text.as_bytes(), false)?;
+        write_atomic(
+            &root.join("tpl3k.lock"),
+            plan.lock.to_string().as_bytes(),
+            false,
+        )?;
     }
     if plan.has_conflicts() {
-        println!("Conflicts written: fix the files (`tpl3k resolve` to close them: #8).");
+        println!("Conflicts written: fix the files, then run `tpl3k resolve <path>`.");
     }
     Ok(plan.has_conflicts())
 }
@@ -229,7 +295,7 @@ fn apply(root: &Path, plan: &Plan) -> Result<()> {
 
 /// Writes into a temporary file next to `path`, then renames it over `path`: a reader sees
 /// the old content or the new one, never half of it.
-fn write_atomic(path: &Path, content: &[u8], executable: bool) -> Result<()> {
+pub fn write_atomic(path: &Path, content: &[u8], executable: bool) -> Result<()> {
     let wrote = (|| -> std::io::Result<()> {
         let dir = path.parent().expect("has a parent");
         fs::create_dir_all(dir)?;

@@ -1,3 +1,4 @@
+mod inspect;
 mod sync;
 mod template;
 
@@ -84,25 +85,24 @@ enum Command {
         latest: bool,
     },
     /// Show what a sync would change
-    Diff { path: Option<PathBuf> },
+    Diff { path: Option<String> },
     /// Generated files: owner, changed locally, in conflict
     Status,
     /// Mark a conflict as resolved
-    Resolve { path: PathBuf },
+    Resolve { path: String },
     /// Fail on drift or an open conflict (for CI)
     Check,
     /// Render a local template, without manifest or lock; never overwrites a file
     Render { src: PathBuf, dest: PathBuf },
 }
 
-/// Exit codes: 0 success, 1 error, 2 conflicts written.
+/// Exit codes: 0 success, 1 error, 2 conflicts written, 3 drift found by `check`.
 fn main() -> Result<ExitCode> {
-    let conflicts = run(Cli::parse())?;
-    Ok(ExitCode::from(if conflicts { 2 } else { 0 }))
+    run(Cli::parse()).map(ExitCode::from)
 }
 
-/// Returns whether conflicts were written.
-fn run(cli: Cli) -> Result<bool> {
+fn run(cli: Cli) -> Result<u8> {
+    let conflicts = |written: bool| if written { 2 } else { 0 };
     match cli.command {
         Command::Init { src, adopt } => {
             if adopt {
@@ -111,14 +111,15 @@ fn run(cli: Cli) -> Result<bool> {
             let src = src.map(|s| relative_to_manifest(&cli.manifest, s));
             init(&cli.manifest, src.as_deref())?;
             if src.is_none() {
-                return Ok(false);
+                return Ok(0);
             }
-            sync::sync(&cli.manifest, false, false, None).map_err(|e| {
+            let written = sync::sync(&cli.manifest, false, false, None).map_err(|e| {
                 let path = cli.manifest.display();
                 e.wrap_err(format!("{path} was created: fix it, then run `tpl3k sync`"))
-            })
+            })?;
+            Ok(conflicts(written))
         }
-        Command::Render { src, dest } => render(&src, &dest).map(|()| false),
+        Command::Render { src, dest } => render(&src, &dest).map(|()| 0),
         Command::Sync {
             dry_run,
             no_input,
@@ -128,14 +129,18 @@ fn run(cli: Cli) -> Result<bool> {
             if layer.is_some() {
                 bail!("sync --layer is not implemented yet (#10)");
             }
-            let restore = restore.map(|p| {
-                let p = p.replace('\\', "/");
-                p.strip_prefix("./").map_or(p.clone(), str::to_owned)
-            });
-            sync::sync(&cli.manifest, dry_run, no_input, restore.as_deref())
+            let restore = restore.as_deref().map(project_path);
+            sync::sync(&cli.manifest, dry_run, no_input, restore.as_deref()).map(conflicts)
         }
-        Command::Diff { .. } | Command::Status | Command::Resolve { .. } | Command::Check => {
-            todo_in(8)
+        Command::Status => inspect::status(&cli.manifest, cli.format).map(|()| 0),
+        Command::Diff { path } => {
+            inspect::diff(&cli.manifest, path.as_deref().map(project_path).as_deref()).map(|()| 0)
+        }
+        Command::Resolve { path } => {
+            inspect::resolve(&cli.manifest, &project_path(&path)).map(|()| 0)
+        }
+        Command::Check => {
+            inspect::check(&cli.manifest, cli.format).map(|drift| if drift { 3 } else { 0 })
         }
         Command::Outdated | Command::Upgrade { .. } => todo_in(9),
         Command::Add { .. } | Command::Remove { .. } | Command::Set { .. } => todo_in(10),
@@ -185,6 +190,12 @@ fn relative_to_manifest(manifest: &Path, src: String) -> String {
     rel.to_string_lossy().replace('\\', "/")
 }
 
-fn todo_in(issue: u32) -> Result<bool> {
+/// A path as the lock spells it: `/` separators, no leading `./`.
+fn project_path(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    path.strip_prefix("./").map_or(path.clone(), str::to_owned)
+}
+
+fn todo_in(issue: u32) -> Result<u8> {
     Err(miette!("not implemented yet (#{issue})"))
 }

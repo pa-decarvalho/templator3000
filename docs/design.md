@@ -92,6 +92,16 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   touch a file outside the project.
 - Answers given at a prompt are saved in the layer's `answers`, so the next
   sync does not ask again; `--no-input` never asks.
+- `tpl3k status` reads only the lock and the project: each generated file is
+  `unchanged`, `changed`, `deleted` or in `conflict`.
+- `tpl3k diff [<path>]` renders and plans like `sync --dry-run`, then shows
+  the unified diff of what would be written or deleted.
+- `tpl3k resolve <path>` closes a conflict once no line is a conflict marker
+  and `<path>.tpl3k-new` is gone; it writes only the lock.
+- `tpl3k check` (for CI) never asks; it exits with code `3` when a sync would
+  change something (a file or the lock) or a conflict is open.
+- `--format json` for `status` and `check`.
+- Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift.
 - One local layer for now: several layers come with #10, Git sources with #9.
 
 ## Decisions
