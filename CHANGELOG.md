@@ -1,3 +1,9 @@
+# [0.2.0](https://github.com/pa-decarvalho/templator3000/compare/0.1.1...0.2.0) - 2026-12-13
+
+### 🚀 Features
+
+- publish the crates to crates.io on the release tag (#42) [_(feda6053)_](https://github.com/pa-decarvalho/templator3000/commit/feda60535be6044b3163a72f36ffd3b5de760639)
+
 # [0.1.1](https://github.com/pa-decarvalho/templator3000/compare/0.1.0...0.1.1) - 2026-12-13
 
 ### 🐛 Bug Fixes
