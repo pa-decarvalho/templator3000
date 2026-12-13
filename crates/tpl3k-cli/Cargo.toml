@@ -8,3 +8,12 @@ repository.workspace = true
 [[bin]]
 name = "tpl3k"
 path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+miette = { version = "7.6.0", features = ["fancy"] }
+tpl3k-core = { path = "../tpl3k-core" }
+
+[dev-dependencies]
+assert_cmd = "2.2.2"
+tempfile = "3.27.0"

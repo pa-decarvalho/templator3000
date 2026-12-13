@@ -1,0 +1,191 @@
+//! The project manifest, `tpl3k.toml`: written by the human, edited by the tool with
+//! `toml_edit` so that comments and order are kept (docs/design.md, #4).
+
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
+
+use serde::Deserialize;
+use toml_edit::DocumentMut;
+
+use crate::Error;
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    #[serde(default)]
+    pub vars: toml::Table,
+    #[serde(default)]
+    pub layers: Vec<Layer>,
+    #[serde(default)]
+    pub files: BTreeMap<String, FileRule>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layer {
+    pub src: String,
+    name: Option<String>,
+    /// Exact tag or semver range, resolved against the Git tags.
+    pub version: Option<String>,
+    pub branch: Option<String>,
+    pub rev: Option<String>,
+    #[serde(default)]
+    pub answers: toml::Table,
+}
+
+impl Layer {
+    /// The `name`, else the last segment of `src` without `.git`.
+    pub fn name(&self) -> &str {
+        if let Some(name) = &self.name {
+            return name;
+        }
+        let last = self
+            .src
+            .trim_end_matches('/')
+            .rsplit(['/', '\\', ':'])
+            .next();
+        let last = last.unwrap_or(&self.src);
+        last.strip_suffix(".git").unwrap_or(last)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileRule {
+    pub strategy: Option<Strategy>,
+    pub owner: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Strategy {
+    Merge,
+    Overwrite,
+    CreateOnly,
+    DeepMerge,
+    Append,
+    Ignore,
+}
+
+/// A manifest with its document: `to_string()` gives the text back, comments included.
+#[derive(Debug)]
+pub struct ManifestFile {
+    doc: DocumentMut,
+    manifest: Manifest,
+}
+
+impl ManifestFile {
+    pub fn parse(text: &str) -> Result<Self, Error> {
+        let doc: DocumentMut = text.parse()?;
+        let manifest: Manifest = toml::from_str(text)?;
+        let mut names = HashSet::new();
+        for layer in &manifest.layers {
+            let refs = [&layer.version, &layer.branch, &layer.rev];
+            if refs.iter().filter(|r| r.is_some()).count() > 1 {
+                return Err(Error::LayerRef(layer.name().to_owned()));
+            }
+            if !names.insert(layer.name()) {
+                return Err(Error::DuplicateLayer(layer.name().to_owned()));
+            }
+        }
+        Ok(Self { doc, manifest })
+    }
+
+    /// The manifest `tpl3k init` writes, with `src` as its first layer when given.
+    pub fn new(src: Option<&str>) -> Self {
+        let mut text = String::from(
+            "# tpl3k manifest: the templates (layers) of this project, in order, and their answers.\n\
+             # Edit it, then run `tpl3k sync`.\n\n\
+             # Shared values, visible to every layer that declares a question with the same name\n\
+             [vars]\n",
+        );
+        if let Some(src) = src {
+            text += &format!("\n[[layers]]\nsrc = {}\n", toml_edit::Value::from(src));
+        }
+        Self::parse(&text).expect("a new manifest is valid")
+    }
+
+    pub fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+}
+
+impl fmt::Display for ManifestFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.doc)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The example of docs/ARCHITECTURE.md.
+    const EXAMPLE: &str = r#"# Shared values, visible to every layer that declares a question with the same name
+[vars]
+project_name = "my-app"
+owner_group = "infra"
+
+[[layers]]
+src = "git+https://gitlab.example.com/infra/templates/base.git"
+version = "^2.1"          # semver range, resolved against Git tags
+
+[[layers]]
+src = "git+https://gitlab.example.com/infra/templates/python.git"
+version = "1.4.0"
+[layers.answers]
+python_version = "3.12"
+use_click = true
+
+[[layers]]
+src = "../templates/gitlab-ci"   # local path, for template development
+name = "ci"                      # optional alias, defaults to the repo name
+[layers.answers]
+stages = ["lint", "test", "release"]
+
+# Per-file overrides decided by the project
+[files."README.md"]
+strategy = "create-only"
+
+[files."docs/**"]
+strategy = "ignore"
+"#;
+
+    #[test]
+    fn round_trip_keeps_everything() {
+        let file = ManifestFile::parse(EXAMPLE).unwrap();
+        assert_eq!(file.to_string(), EXAMPLE);
+    }
+
+    #[test]
+    fn reads_the_example() {
+        let file = ManifestFile::parse(EXAMPLE).unwrap();
+        let m = file.manifest();
+        let names: Vec<_> = m.layers.iter().map(Layer::name).collect();
+        assert_eq!(names, ["base", "python", "ci"]);
+        assert_eq!(m.layers[1].answers["use_click"].as_bool(), Some(true));
+        assert_eq!(m.vars["project_name"].as_str(), Some("my-app"));
+        assert_eq!(m.files["README.md"].strategy, Some(Strategy::CreateOnly));
+    }
+
+    #[test]
+    fn rejects_bad_manifests() {
+        let twice = "[[layers]]\nsrc = \"a/x\"\n[[layers]]\nsrc = \"b/x.git\"\n";
+        assert!(matches!(ManifestFile::parse(twice), Err(Error::DuplicateLayer(n)) if n == "x"));
+        let refs = "[[layers]]\nsrc = \"x\"\nversion = \"1\"\nbranch = \"main\"\n";
+        assert!(matches!(ManifestFile::parse(refs), Err(Error::LayerRef(_))));
+        let typo = "[[layers]]\nsrc = \"x\"\nverison = \"1\"\n";
+        assert!(matches!(ManifestFile::parse(typo), Err(Error::Manifest(_))));
+        let strategy = "[files.\"a\"]\nstrategy = \"replace\"\n";
+        assert!(ManifestFile::parse(strategy).is_err());
+    }
+
+    #[test]
+    fn new_manifest_is_valid() {
+        assert!(ManifestFile::new(None).manifest().layers.is_empty());
+        let file = ManifestFile::new(Some(r#"C:\templates\"base""#));
+        let reparsed = ManifestFile::parse(&file.to_string()).unwrap();
+        assert_eq!(reparsed.manifest().layers[0].src, r#"C:\templates\"base""#);
+        assert_eq!(reparsed.manifest().layers[0].name(), "\"base\"");
+    }
+}
