@@ -1,3 +1,125 @@
-fn main() {
-    println!("tpl3k {}", env!("CARGO_PKG_VERSION"));
+use std::path::PathBuf;
+
+use clap::{ColorChoice, Parser, Subcommand, ValueEnum};
+use miette::{IntoDiagnostic, Result, WrapErr, bail, miette};
+use tpl3k_core::model::ManifestFile;
+
+/// Generate projects from one or more templates and keep them up to date.
+#[derive(Parser)]
+#[command(version)]
+struct Cli {
+    /// Project manifest
+    #[arg(long, global = true, default_value = "tpl3k.toml")]
+    manifest: PathBuf,
+    /// Use only the local cache, never the network
+    #[arg(long, global = true)]
+    offline: bool,
+    /// Show what tpl3k does
+    #[arg(long, short, global = true)]
+    verbose: bool,
+    #[arg(long, global = true, default_value = "auto")]
+    color: ColorChoice,
+    /// Output format of status, outdated and check
+    #[arg(long, global = true, default_value = "text")]
+    format: Format,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Format {
+    Text,
+    Json,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Create tpl3k.toml, ask the missing answers, then sync
+    Init {
+        /// Template to use as the first layer
+        src: Option<String>,
+        /// Adopt an existing project: each different file becomes a conflict to resolve once
+        #[arg(long)]
+        adopt: bool,
+    },
+    /// Add a layer and record its answers
+    Add {
+        src: String,
+        #[arg(long)]
+        version: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Remove a layer: at the next sync, its unchanged files are deleted
+    Remove { name: String },
+    /// Change an answer: <layer>.<key>=<value> or vars.<key>=<value>
+    Set { assignment: String },
+    /// Bring the project in line with the manifest
+    Sync {
+        /// Show the plan, write nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Never ask: a missing answer is an error
+        #[arg(long)]
+        no_input: bool,
+        /// Only this layer
+        #[arg(long)]
+        layer: Option<String>,
+        /// Recreate a generated file deleted locally
+        #[arg(long)]
+        restore: Option<PathBuf>,
+    },
+    /// List the layers that have a newer version
+    Outdated,
+    /// Raise the version of a layer (all by default) in the manifest, then sync
+    Upgrade {
+        name: Option<String>,
+        /// Beyond the manifest's version range
+        #[arg(long)]
+        latest: bool,
+    },
+    /// Show what a sync would change
+    Diff { path: Option<PathBuf> },
+    /// Generated files: owner, changed locally, in conflict
+    Status,
+    /// Mark a conflict as resolved
+    Resolve { path: PathBuf },
+    /// Fail on drift or an open conflict (for CI)
+    Check,
+    /// Render a template, without manifest or lock
+    Render { src: String, dest: PathBuf },
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.command {
+        Command::Init { src, adopt } => {
+            if adopt {
+                bail!("init --adopt is not implemented yet (#11)");
+            }
+            init(&cli.manifest, src.as_deref())
+        }
+        Command::Render { .. } => todo_in(6),
+        Command::Sync { .. } => todo_in(7),
+        Command::Diff { .. } | Command::Status | Command::Resolve { .. } | Command::Check => {
+            todo_in(8)
+        }
+        Command::Outdated | Command::Upgrade { .. } => todo_in(9),
+        Command::Add { .. } | Command::Remove { .. } | Command::Set { .. } => todo_in(10),
+    }
+}
+
+fn init(path: &PathBuf, src: Option<&str>) -> Result<()> {
+    let manifest = ManifestFile::new(src);
+    // create_new: never overwrite an existing manifest.
+    std::fs::File::create_new(path)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, manifest.to_string().as_bytes()))
+        .into_diagnostic()
+        .wrap_err_with(|| format!("cannot create {}", path.display()))?;
+    println!("Created {}", path.display());
+    Ok(())
+}
+
+fn todo_in(issue: u32) -> Result<()> {
+    Err(miette!("not implemented yet (#{issue})"))
 }
