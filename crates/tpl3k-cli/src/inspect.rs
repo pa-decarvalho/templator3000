@@ -1,0 +1,126 @@
+//! `status`, `diff`, `resolve` and `check`: they read the project; only `resolve` writes,
+//! and only the lock.
+
+use std::path::Path;
+
+use miette::Result;
+use tpl3k_core::plan::{self, Action, State};
+
+use crate::Format;
+use crate::sync::{self, prepare, read_local, read_lock, write_atomic};
+
+pub fn status(manifest: &Path, format: Format) -> Result<()> {
+    let root = sync::root(manifest);
+    let (_, lock) = read_lock(&root)?;
+    let local = read_local(&root, lock.files.keys().cloned())?;
+    let files = plan::status(&lock, &local);
+    if let Format::Json = format {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&files).expect("serializable")
+        );
+        return Ok(());
+    }
+    for f in files.iter().filter(|f| f.state != State::Unchanged) {
+        let state = format!("{:?}", f.state).to_lowercase();
+        println!("{state:<9} {} ({})", f.path, f.owners.join(", "));
+    }
+    let unchanged = files.iter().filter(|f| f.state == State::Unchanged).count();
+    println!("{} generated files, {unchanged} unchanged.", files.len());
+    Ok(())
+}
+
+/// The unified diff of what a sync would write or delete, for `path` or every file.
+pub fn diff(manifest: &Path, path: Option<&str>) -> Result<()> {
+    let prepared = prepare(manifest, true, None)?;
+    let empty = Vec::new();
+    for action in &prepared.plan.actions {
+        let (p, new) = match action {
+            Action::Write { path, content, .. }
+            | Action::Merge { path, content, .. }
+            | Action::Conflict { path, content, .. } => (path, content),
+            Action::Delete { path } => (path, &empty),
+            Action::Skip { .. } => continue,
+        };
+        // A binary conflict writes `<path>.tpl3k-new`: asked for `<path>`, it is shown too.
+        let shown = |wanted: &str| p == wanted || *p == format!("{wanted}.tpl3k-new");
+        if path.is_some_and(|wanted| !shown(wanted)) {
+            continue;
+        }
+        let old = prepared.local.get(p).unwrap_or(&empty);
+        match (std::str::from_utf8(old), std::str::from_utf8(new)) {
+            (Ok(old), Ok(new)) => {
+                let mut options = diffy::DiffOptions::new();
+                options
+                    .set_original_filename(format!("a/{p}"))
+                    .set_modified_filename(format!("b/{p}"));
+                print!("{}", options.create_patch(old, new));
+            }
+            _ => println!("Binary files a/{p} and b/{p} differ"),
+        }
+    }
+    Ok(())
+}
+
+pub fn resolve(manifest: &Path, path: &str) -> Result<()> {
+    let root = sync::root(manifest);
+    let (_, mut lock) = read_lock(&root)?;
+    let local = read_local(&root, [path.to_owned()])?;
+    let new_file_left = root.join(format!("{path}.tpl3k-new")).exists();
+    plan::resolve(
+        &mut lock,
+        path,
+        local.get(path).map(Vec::as_slice),
+        new_file_left,
+    )?;
+    write_atomic(&root.join("tpl3k.lock"), lock.to_string().as_bytes(), false)?;
+    println!("Resolved {path}.");
+    Ok(())
+}
+
+/// Returns whether the project drifted from its templates or has an open conflict.
+pub fn check(manifest: &Path, format: Format) -> Result<bool> {
+    let prepared = prepare(manifest, true, None)?;
+    // Skips write nothing: what they change is in the lock.
+    let mut drift: Vec<&str> = prepared
+        .plan
+        .actions
+        .iter()
+        .filter_map(written_path)
+        .collect();
+    if prepared.lock_changes() {
+        drift.push("tpl3k.lock");
+    }
+    let conflicts: Vec<&str> = prepared
+        .plan
+        .lock
+        .files
+        .iter()
+        .filter(|(_, f)| f.conflict)
+        .map(|(p, _)| p.as_str())
+        .collect();
+    if let Format::Json = format {
+        let report = serde_json::json!({ "drift": drift, "conflicts": conflicts });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).expect("serializable")
+        );
+    } else {
+        drift.iter().for_each(|p| println!("drift     {p}"));
+        conflicts.iter().for_each(|p| println!("conflict  {p}"));
+        if drift.is_empty() && conflicts.is_empty() {
+            println!("In line with the templates.");
+        }
+    }
+    Ok(!drift.is_empty() || !conflicts.is_empty())
+}
+
+fn written_path(action: &Action) -> Option<&str> {
+    match action {
+        Action::Write { path, .. }
+        | Action::Merge { path, .. }
+        | Action::Conflict { path, .. }
+        | Action::Delete { path } => Some(path),
+        Action::Skip { .. } => None,
+    }
+}

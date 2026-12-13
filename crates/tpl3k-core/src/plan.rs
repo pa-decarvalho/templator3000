@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use globset::{Glob, GlobMatcher};
 use indexmap::IndexMap;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::Error;
@@ -169,11 +170,14 @@ pub fn plan(
                     Entry::new(&new)
                 }
                 // A missing base (cache cleared, another machine) merges as if empty.
-                // An open conflict stays open, even if its markers merge cleanly.
+                // An open conflict stays open, even if its markers merge cleanly, until the
+                // file is the template's version.
                 (Some(b), Some(_)) => {
                     let merged = merge(inputs.bases.get(&b.hash).map_or(&[][..], |c| c));
+                    let is_target = matches!(actions.last(),
+                        Some(Action::Merge { content, .. }) if lf(content) == lf(&entry.content));
                     Entry {
-                        conflict: merged.conflict || b.conflict,
+                        conflict: merged.conflict || (b.conflict && !is_target),
                         ..merged
                     }
                 }
@@ -316,6 +320,76 @@ pub fn hash(content: &[u8]) -> String {
     let digest = Sha256::digest(content);
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     format!("sha256:{hex}")
+}
+
+/// A generated file, as `status` shows it.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct FileStatus {
+    pub path: String,
+    pub owners: Vec<String>,
+    pub state: State,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Unchanged,
+    Changed,
+    Deleted,
+    Conflict,
+}
+
+/// The state of each file of the lock; `local` holds those that exist in the project.
+pub fn status(lock: &Lock, local: &BTreeMap<String, Vec<u8>>) -> Vec<FileStatus> {
+    let state = |path: &str, file: &LockFile| match local.get(path) {
+        _ if file.conflict => State::Conflict,
+        None => State::Deleted,
+        Some(c) if hash(c) == file.hash => State::Unchanged,
+        Some(_) => State::Changed,
+    };
+    let status = |(path, file): (&String, &LockFile)| FileStatus {
+        path: path.clone(),
+        owners: file.owners.clone(),
+        state: state(path, file),
+    };
+    lock.files.iter().map(status).collect()
+}
+
+/// Closes the conflict on `path` once its markers are gone and, for a binary file, once
+/// `<path>.tpl3k-new` is (`new_file_left`).
+pub fn resolve(
+    lock: &mut Lock,
+    path: &str,
+    local: Option<&[u8]>,
+    new_file_left: bool,
+) -> Result<(), Error> {
+    let fail = |reason| {
+        Err(Error::CannotResolve {
+            path: path.to_owned(),
+            reason,
+        })
+    };
+    let Some(file) = lock.files.get_mut(path).filter(|f| f.conflict) else {
+        return fail("no open conflict");
+    };
+    let Some(local) = local else {
+        return fail("the file is gone: `tpl3k sync --restore` writes the template's version");
+    };
+    // `=======` alone is also a Markdown heading underline: the outer markers decide.
+    let marker = |l: &str| l.starts_with("<<<<<<< ") || l.starts_with(">>>>>>> ");
+    if String::from_utf8_lossy(local).lines().any(marker) {
+        return fail("conflict markers are still in the file");
+    }
+    if new_file_left {
+        return fail("the template's version (.tpl3k-new) is still there: delete it once used");
+    }
+    file.conflict = false;
+    Ok(())
+}
+
+/// Text with LF line endings, to compare files whatever their line endings.
+fn lf(content: &[u8]) -> String {
+    String::from_utf8_lossy(content).replace("\r\n", "\n")
 }
 
 fn compile(rules: &IndexMap<String, FileRule>) -> Result<Vec<(GlobMatcher, Strategy)>, Error> {
@@ -635,6 +709,59 @@ mod tests {
         assert_eq!(w.sync(&s, &v2, &r), ["overwrite o"]);
         assert_eq!(w.text("o"), "2\n");
         assert_eq!(w.text("k"), "local\n", "create-only: never updated");
+    }
+
+    #[test]
+    fn status_and_resolve() {
+        let (s, r) = (spec(""), IndexMap::new());
+        let mut w = World::default();
+        let v1 = tree(&[("a", "1\n"), ("b", "1\n"), ("c", "1\n"), ("d", "1\n")]);
+        w.sync(&s, &v1, &r);
+        w.set("b", "local\n");
+        w.files.remove("c");
+        w.set("d", "local\n");
+        w.sync(
+            &s,
+            &tree(&[("a", "1\n"), ("b", "1\n"), ("c", "1\n"), ("d", "2\n")]),
+            &r,
+        );
+        let states: Vec<_> = status(&w.lock, &w.files)
+            .into_iter()
+            .map(|f| (f.path, f.state))
+            .collect();
+        let expected = [
+            ("a", State::Unchanged),
+            ("b", State::Changed),
+            ("c", State::Deleted),
+            ("d", State::Conflict),
+        ];
+        assert_eq!(states, expected.map(|(p, s)| (p.to_owned(), s)));
+
+        let refused = |lock: &mut Lock, path, local: &str, new_file_left| {
+            let err = resolve(lock, path, Some(local.as_bytes()), new_file_left).unwrap_err();
+            assert!(matches!(err, Error::CannotResolve { .. }), "{err}");
+        };
+        refused(&mut w.lock, "a", "1\n", false);
+        let markers = w.text("d");
+        refused(&mut w.lock, "d", &markers, false);
+        refused(&mut w.lock, "d", "fixed\r\n>>>>>>> template\r\n", false);
+        let err = resolve(&mut w.lock, "d", None, false).unwrap_err();
+        assert!(matches!(err, Error::CannotResolve { .. }), "{err}");
+        refused(&mut w.lock, "d", "fixed\n", true);
+        resolve(&mut w.lock, "d", Some(b"fixed\n"), false).unwrap();
+        assert!(!w.lock.files["d"].conflict);
+    }
+
+    #[test]
+    fn a_conflict_closes_when_the_merge_gives_the_template() {
+        let (s, r) = (spec(""), IndexMap::new());
+        let mut w = World::with(&[("f", "local\r\n")]);
+        w.sync(&s, &tree(&[("f", "a\n")]), &r);
+        assert!(w.lock.files["f"].conflict);
+        // Fixed by hand to the next version, in CRLF: the next sync closes it.
+        w.set("f", "b\r\n");
+        assert_eq!(w.sync(&s, &tree(&[("f", "b\n")]), &r), ["merge f"]);
+        assert!(!w.lock.files["f"].conflict);
     }
 
     #[test]

@@ -115,3 +115,49 @@ fn init_stores_src_from_the_manifest_folder() {
     assert_eq!(read(d, "proj/x"), "x\n");
     assert_eq!(tpl3k(&d.join("proj"), &["sync"]), "Up to date.\n");
 }
+
+#[test]
+fn status_diff_check_and_resolve() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    tpl3k(d, &["init", FIXTURE]);
+    assert_eq!(tpl3k(d, &["check"]), "In line with the templates.\n");
+
+    // diff shows what a sync would write; check finds the drift.
+    set_python(d, "3.13");
+    let out = tpl3k(d, &["diff", "./pyproject.toml"]);
+    assert!(
+        out.contains("--- a/pyproject.toml\n+++ b/pyproject.toml\n")
+            && out.contains("-requires-python = \">=3.12\"\n+requires-python = \">=3.13\"\n"),
+        "{out}"
+    );
+    assert_eq!(tpl3k(d, &["diff", "cli.py"]), "");
+    let out = tpl3k_code(d, &["check"], 3);
+    assert!(out.contains("drift     pyproject.toml"), "{out}");
+
+    // A conflict: status and check show it, resolve waits for the markers to go.
+    let local = read(d, "pyproject.toml").replace(">=3.12", ">=3.10");
+    fs::write(d.join("pyproject.toml"), local).unwrap();
+    tpl3k_code(d, &["sync"], 2);
+    let out = tpl3k(d, &["status"]);
+    assert!(out.contains("conflict  pyproject.toml (python)"), "{out}");
+    let out = tpl3k(d, &["--format", "json", "status"]);
+    assert!(out.contains("\"state\": \"conflict\""), "{out}");
+    let out = tpl3k_code(d, &["--format", "json", "check"], 3);
+    assert!(
+        out.contains("\"conflicts\": [\n    \"pyproject.toml\"\n  ]"),
+        "{out}"
+    );
+    tpl3k_code(d, &["resolve", "pyproject.toml"], 1);
+
+    let fixed = "[project]\nname = \"my-app\"\nrequires-python = \">=3.10\"\n";
+    fs::write(d.join("pyproject.toml"), fixed).unwrap();
+    assert_eq!(
+        tpl3k(d, &["resolve", "pyproject.toml"]),
+        "Resolved pyproject.toml.\n"
+    );
+    let out = tpl3k(d, &["status"]);
+    assert!(out.contains("changed   pyproject.toml"), "{out}");
+    tpl3k(d, &["check"]);
+    tpl3k_code(d, &["resolve", "pyproject.toml"], 1);
+}
