@@ -11,6 +11,7 @@ use tpl3k_core::model::{Lock, LockLayer, ManifestFile, Tree};
 use tpl3k_core::plan::{self, Action, Inputs, Plan, Target};
 use tpl3k_core::{render, resolve};
 
+use crate::git::{Git, is_git};
 use crate::template;
 
 /// Everything a sync works from, and its plan: `sync` applies it, `diff` and `check` only
@@ -82,7 +83,12 @@ pub fn read_local(
 }
 
 /// Renders the manifest's layer and plans against the lock and the project. Writes nothing.
-pub fn prepare(manifest_path: &Path, no_input: bool, restore: Option<&str>) -> Result<Prepared> {
+pub fn prepare(
+    manifest_path: &Path,
+    git: Git,
+    no_input: bool,
+    restore: Option<&str>,
+) -> Result<Prepared> {
     let text = fs::read_to_string(manifest_path)
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot read {}", manifest_path.display()))?;
@@ -97,10 +103,29 @@ pub fn prepare(manifest_path: &Path, no_input: bool, restore: Option<&str>) -> R
     let rendered = match layers.first() {
         None => None,
         Some(layer) => {
-            if layer.src.starts_with("git+") || layer.src.contains("://") {
-                bail!("{}: Git sources are not supported yet (#9)", layer.src);
-            }
-            let (spec, files) = template::read(&root.join(&layer.src))?;
+            let locked = old.layers.iter().find(|l| l.name == layer.name());
+            let (version, commit, (spec, files)) = if is_git(&layer.src) {
+                let repo = git.repo(&root, &layer.src);
+                // The lock pins the revision; only a change in the manifest or `upgrade`
+                // moves it.
+                let (version, commit) = match locked.filter(|l| resolve::still_locked(layer, l)) {
+                    Some(l) => {
+                        let commit = l.commit.clone().expect("still_locked");
+                        if !repo.has(&commit) {
+                            repo.fetch()?;
+                        }
+                        (l.resolved_version.clone(), commit)
+                    }
+                    None => {
+                        repo.fetch()?;
+                        repo.resolve(layer)?
+                    }
+                };
+                let read = repo.read(&commit)?;
+                (version, Some(commit), read)
+            } else {
+                (None, None, template::read(&root.join(&layer.src))?)
+            };
             let mut asked = Vec::new();
             let ask = |name: &str, q: &_| {
                 let value = if no_input {
@@ -119,8 +144,8 @@ pub fn prepare(manifest_path: &Path, no_input: bool, restore: Option<&str>) -> R
             let lock_layer = LockLayer {
                 name: layer.name().to_owned(),
                 src: layer.src.clone(),
-                resolved_version: None,
-                commit: None,
+                resolved_version: version,
+                commit,
                 answers,
             };
             Some((spec, tree, lock_layer, asked))
@@ -147,6 +172,27 @@ pub fn prepare(manifest_path: &Path, no_input: bool, restore: Option<&str>) -> R
             ),
         }
     }
+    // Missing bases of a Git layer: rendered again from the locked commit and answers.
+    if let Some(locked) = old.layers.first().filter(|l| is_git(&l.src))
+        && let Some(commit) = &locked.commit
+        && old.files.values().any(|f| !bases.contains_key(&f.hash))
+    {
+        let rebuilt = (|| -> Result<Tree> {
+            let repo = git.repo(&root, &locked.src);
+            if !repo.has(commit) {
+                repo.fetch()?;
+            }
+            let (spec, files) = repo.read(commit)?;
+            Ok(render::render(&spec, &files, &locked.answers)?)
+        })();
+        match rebuilt {
+            Ok(tree) => bases.extend(
+                tree.into_values()
+                    .map(|e| (plan::hash(&e.content), e.content)),
+            ),
+            Err(e) => eprintln!("warning: cannot rebuild the bases from {commit}: {e:?}"),
+        }
+    }
     let inputs = Inputs {
         local: &local,
         bases: &bases,
@@ -171,9 +217,10 @@ pub fn sync(
     manifest_path: &Path,
     dry_run: bool,
     no_input: bool,
+    git: Git,
     restore: Option<&str>,
 ) -> Result<bool> {
-    let mut prepared = prepare(manifest_path, no_input, restore)?;
+    let mut prepared = prepare(manifest_path, git, no_input, restore)?;
     print(&prepared.plan);
     if dry_run {
         println!("Dry run: nothing written.");

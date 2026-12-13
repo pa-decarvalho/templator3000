@@ -1,0 +1,115 @@
+use std::fs;
+use std::path::Path;
+use std::process::Command as Process;
+
+use assert_cmd::Command;
+
+fn tpl3k(dir: &Path, args: &[&str], code: i32) -> String {
+    let out = Command::cargo_bin("tpl3k")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .assert()
+        .code(code);
+    String::from_utf8(out.get_output().stdout.clone()).unwrap()
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let ok = Process::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+/// Commits the template with `line` in hello.txt, tagged `tag`.
+fn release(repo: &Path, line: &str, tag: &str) {
+    fs::write(
+        repo.join("files/hello.txt.j2"),
+        format!("{{{{ greeting }}}}\n-\n-\n{line}\n"),
+    )
+    .unwrap();
+    git(repo, &["add", "."]);
+    git(repo, &["add", "--chmod=+x", "files/run.sh"]);
+    git(repo, &["commit", "-qm", tag]);
+    git(repo, &["tag", tag]);
+}
+
+fn manifest(project: &Path, src: &str, version: &str) {
+    let text = format!("[[layers]]\nsrc = \"git+{src}\"\nversion = \"{version}\"\n");
+    fs::write(project.join("tpl3k.toml"), text).unwrap();
+}
+
+fn read(dir: &Path, path: &str) -> String {
+    fs::read_to_string(dir.join(path)).unwrap()
+}
+
+#[test]
+fn syncs_from_a_git_template() {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, project) = (dir.path().join("tpl"), dir.path().join("project"));
+    fs::create_dir_all(repo.join("files")).unwrap();
+    fs::create_dir(&project).unwrap();
+    let src = repo.to_string_lossy().replace('\\', "/");
+    let spec =
+        "[template]\nname = \"t\"\n[questions.greeting]\ntype = \"string\"\ndefault = \"hello\"\n";
+    fs::write(repo.join("template.toml"), spec).unwrap();
+    fs::write(repo.join("files/run.sh"), "echo hi\n").unwrap();
+    git(&repo, &["init", "-q"]);
+    release(&repo, "v1.0", "v1.0.0");
+    release(&repo, "v1.1", "v1.1.0");
+
+    // The highest tag in the range, pinned in the lock; executable from Git's mode.
+    manifest(&project, &src, "~1.0");
+    tpl3k(&project, &["sync"], 0);
+    assert_eq!(read(&project, "hello.txt"), "hello\n-\n-\nv1.0\n");
+    let lock = read(&project, "tpl3k.lock");
+    assert!(
+        lock.contains("resolved_version = \"v1.0.0\"\ncommit = \""),
+        "{lock}"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(project.join("run.sh"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert!(mode & 0o100 != 0, "{mode:o}");
+    }
+
+    // A new tag in the range: the lock keeps the project where it is.
+    manifest(&project, &src, "^1");
+    assert_eq!(tpl3k(&project, &["sync"], 0), "Up to date.\n");
+
+    // A range the locked tag leaves: resolved again; the local change is merged.
+    fs::write(project.join("hello.txt"), "hi\n-\n-\nv1.0\n").unwrap();
+    manifest(&project, &src, "1.1.0");
+    let out = tpl3k(&project, &["sync"], 0);
+    assert!(out.contains("merge     hello.txt"), "{out}");
+    assert_eq!(read(&project, "hello.txt"), "hi\n-\n-\nv1.1\n");
+
+    // Without the cache, the base is rendered again from the locked commit.
+    release(&repo, "v1.2", "v1.2.0");
+    fs::remove_dir_all(project.join(".tpl3k")).unwrap();
+    manifest(&project, &src, "^1.2");
+    let out = tpl3k(&project, &["sync"], 0);
+    assert!(out.contains("merge     hello.txt"), "{out}");
+    assert_eq!(read(&project, "hello.txt"), "hi\n-\n-\nv1.2\n");
+
+    // --offline: nothing to fetch from.
+    fs::remove_dir_all(project.join(".tpl3k")).unwrap();
+    tpl3k(&project, &["--offline", "sync"], 1);
+    manifest(&project, &src, "^9");
+    tpl3k(&project, &["sync"], 1);
+}
