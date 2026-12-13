@@ -8,12 +8,18 @@ use std::path::{Path, PathBuf};
 
 use miette::{IntoDiagnostic, Result, WrapErr, bail};
 use tpl3k_core::model::{Lock, LockLayer, ManifestFile};
-use tpl3k_core::plan::{self, Action, Plan, Target};
+use tpl3k_core::plan::{self, Action, Inputs, Plan, Target};
 use tpl3k_core::{render, resolve};
 
 use crate::template;
 
-pub fn sync(manifest_path: &Path, dry_run: bool, no_input: bool) -> Result<()> {
+/// Returns whether conflicts were written. `restore`: a path relative to the project root.
+pub fn sync(
+    manifest_path: &Path,
+    dry_run: bool,
+    no_input: bool,
+    restore: Option<&str>,
+) -> Result<bool> {
     let text = fs::read_to_string(manifest_path)
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot read {}", manifest_path.display()))?;
@@ -90,11 +96,31 @@ pub fn sync(manifest_path: &Path, dry_run: bool, no_input: bool) -> Result<()> {
             local.insert(path, content);
         }
     }
-    let plan = plan::plan(target, &manifest.manifest().files, &old, &local)?;
+    // The cache only gives bases: without it, files changed on both sides are conflicts.
+    let cache = root.join(".tpl3k/cache");
+    let mut bases = BTreeMap::new();
+    for base in old.files.values() {
+        match fs::read(cache.join(blob_name(&base.hash))) {
+            Ok(content) => {
+                bases.insert(base.hash.clone(), content);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => eprintln!(
+                "warning: cannot read the base of {} from the cache: {e}",
+                base.source
+            ),
+        }
+    }
+    let inputs = Inputs {
+        local: &local,
+        bases: &bases,
+        restore,
+    };
+    let plan = plan::plan(target, &manifest.manifest().files, &old, inputs)?;
     print(&plan);
     if dry_run {
         println!("Dry run: nothing written.");
-        return Ok(());
+        return Ok(false);
     }
 
     // Answers given at a prompt go to the manifest, so the next sync does not ask again.
@@ -107,13 +133,39 @@ pub fn sync(manifest_path: &Path, dry_run: bool, no_input: bool) -> Result<()> {
         write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
     }
     apply(&root, &plan)?;
+    // The renderings are the bases of the next sync.
+    if let Some((_, tree, _, _)) = &rendered {
+        // Git ignores the whole folder, without a line in the project's .gitignore.
+        let ignore = root.join(".tpl3k/.gitignore");
+        if !ignore.exists()
+            && let Err(e) = write_atomic(&ignore, b"*\n", false)
+        {
+            eprintln!("warning: {e:?}");
+        }
+        for entry in tree.values() {
+            let blob = cache.join(blob_name(&plan::hash(&entry.content)));
+            if !blob.exists()
+                && let Err(e) = write_atomic(&blob, &entry.content, false)
+            {
+                eprintln!("warning: {e:?}");
+            }
+        }
+    }
     let lock_text = plan.lock.to_string();
     let empty = plan.lock.layers.is_empty() && plan.lock.files.is_empty();
     if old_text.as_deref() != Some(lock_text.as_str()) && !(old_text.is_none() && empty) {
         // Last: an interrupted sync can be run again.
         write_atomic(&lock_path, lock_text.as_bytes(), false)?;
     }
-    Ok(())
+    if plan.has_conflicts() {
+        println!("Conflicts written: fix the files (`tpl3k resolve` to close them: #8).");
+    }
+    Ok(plan.has_conflicts())
+}
+
+fn blob_name(hash: &str) -> &str {
+    hash.strip_prefix("sha256:")
+        .expect("checked by Lock::parse")
 }
 
 fn print(plan: &Plan) {
@@ -128,8 +180,9 @@ fn print(plan: &Plan) {
                 ..
             } => println!("write     {path}"),
             Action::Write { path, .. } => println!("overwrite {path} (local changes replaced)"),
+            Action::Merge { path, .. } => println!("merge     {path}"),
             Action::Delete { path } => println!("delete    {path}"),
-            Action::Conflict { path, reason } => println!("conflict  {path}: {reason}"),
+            Action::Conflict { path, reason, .. } => println!("conflict  {path}: {reason}"),
             Action::Skip { path, reason } => println!("keep      {path}: {reason}"),
         }
     }
@@ -139,6 +192,17 @@ fn apply(root: &Path, plan: &Plan) -> Result<()> {
     for action in &plan.actions {
         match action {
             Action::Write {
+                path,
+                content,
+                executable,
+                ..
+            }
+            | Action::Merge {
+                path,
+                content,
+                executable,
+            }
+            | Action::Conflict {
                 path,
                 content,
                 executable,
@@ -157,7 +221,7 @@ fn apply(root: &Path, plan: &Plan) -> Result<()> {
                     dir = d.parent();
                 }
             }
-            Action::Conflict { .. } | Action::Skip { .. } => {}
+            Action::Skip { .. } => {}
         }
     }
     Ok(())

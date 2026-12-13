@@ -6,12 +6,17 @@ use assert_cmd::Command;
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/python");
 
 fn tpl3k(dir: &Path, args: &[&str]) -> String {
+    tpl3k_code(dir, args, 0)
+}
+
+/// Runs in `dir` and checks the exit code.
+fn tpl3k_code(dir: &Path, args: &[&str], code: i32) -> String {
     let out = Command::cargo_bin("tpl3k")
         .unwrap()
         .current_dir(dir)
         .args(args)
         .assert()
-        .success();
+        .code(code);
     String::from_utf8(out.get_output().stdout.clone()).unwrap()
 }
 
@@ -38,6 +43,8 @@ fn sync_writes_once_then_keeps_local_changes() {
     assert!(out.contains("write     pyproject.toml"), "{out}");
     assert!(read(d, "pyproject.toml").contains(">=3.12"));
     let lock = read(d, "tpl3k.lock");
+    assert_eq!(read(d, ".tpl3k/.gitignore"), "*\n");
+    assert!(d.join(".tpl3k/cache").read_dir().unwrap().count() > 0);
     assert!(
         lock.contains("[files.\"src/my_app/__init__.py\"]"),
         "{lock}"
@@ -55,12 +62,24 @@ fn sync_writes_once_then_keeps_local_changes() {
     tpl3k(d, &["sync"]);
     assert!(read(d, "pyproject.toml").contains(">=3.13"));
 
-    // Changed locally and in the template: conflict, the local file is kept.
-    fs::write(d.join("pyproject.toml"), "mine\n").unwrap();
+    // Changed locally and in the template, apart: merged.
+    let local = read(d, "pyproject.toml").replace("[project]", "[project]\nversion = \"1\"");
+    fs::write(d.join("pyproject.toml"), &local).unwrap();
     set_python(d, "3.11");
     let out = tpl3k(d, &["sync", "--no-input"]);
+    assert!(out.contains("merge     pyproject.toml"), "{out}");
+    assert_eq!(read(d, "pyproject.toml"), local.replace("3.13", "3.11"));
+
+    // On the same line: conflict markers, exit code 2, recorded in the lock.
+    let local = read(d, "pyproject.toml").replace(">=3.11", ">=3.10");
+    fs::write(d.join("pyproject.toml"), &local).unwrap();
+    set_python(d, "3.12");
+    let out = tpl3k_code(d, &["sync"], 2);
     assert!(out.contains("conflict  pyproject.toml"), "{out}");
-    assert_eq!(read(d, "pyproject.toml"), "mine\n");
+    let merged = read(d, "pyproject.toml");
+    assert!(merged.contains("<<<<<<< local\nrequires-python = \">=3.10\"\n=======\nrequires-python = \">=3.12\"\n>>>>>>> template\n"), "{merged}");
+    assert!(read(d, "tpl3k.lock").contains("conflict = true"));
+    assert_eq!(tpl3k(d, &["sync"]), "Up to date.\n");
 
     // Deleted locally: reported once, never written again.
     fs::remove_file(d.join(".gitlab-ci.yml")).unwrap();
@@ -74,6 +93,12 @@ fn sync_writes_once_then_keeps_local_changes() {
         !out.contains(".gitlab-ci.yml") && !d.join(".gitlab-ci.yml").exists(),
         "{out}"
     );
+
+    // --restore brings it back; a file that is there cannot be restored.
+    let out = tpl3k(d, &["sync", "--restore", "./.gitlab-ci.yml"]);
+    assert!(out.contains("write     .gitlab-ci.yml"), "{out}");
+    assert!(!read(d, "tpl3k.lock").contains("deleted = true"));
+    tpl3k_code(d, &["sync", "--restore", ".gitlab-ci.yml"], 1);
 }
 
 #[test]
