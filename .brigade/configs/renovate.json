@@ -1,0 +1,58 @@
+{
+    // brigade-owned (renovate:operate passes it as RENOVATE_CONFIG_FILE): change what Renovate
+    // updates with the renovate_updates answer, add to it with your own renovate.json, or point
+    // renovate_config to your own file. No renovate.json needed, so no onboarding PR.
+    "onboarding": false,
+    "requireConfig": "optional",
+    "dependencyDashboard": {"enabled": false},
+    "semanticCommits": "enabled",
+    // Your project's dependencies.
+    "extends": ["config:recommended"],
+    // brigade itself: on a new release, its PR runs brigade:update (Renovate's own change to
+    // _commit is undone first, since Copier diffs from the current version), in its own PR
+    // (Copier needs a clean tree).
+    "allowedCommands": [
+        "^git checkout -- \\.brigade/copier/answers\\.yml$",
+        "^mise run brigade:update --defaults --vcs-ref [0-9A-Za-z.+-]+$"
+    ],
+    "customManagers": [
+        {
+            "customType": "regex",
+            "managerFilePatterns": ["/^\\.brigade/copier/answers\\.yml$/"],
+            "matchStrings": ["_commit: (?<currentValue>\\S+)\\n_src_path: (?<depName>\\S+)"],
+            "datasourceTemplate": "git-tags",
+            "packageNameTemplate": "{{{replace '^gh:' 'https://github.com/' (replace '^gl:' 'https://gitlab.com/' depName)}}}",
+            "depNameTemplate": "brigade"
+        }
+    ],
+    "packageRules": [
+        {
+            // brigade's own files: their pins come with brigade's updates (a change there would
+            // fail brigade:lint).
+            "matchFileNames": [
+                ".miserc.toml",
+                ".brigade/**",
+                ".gitlab-ci.yml",
+                ".github/workflows/{lint,build,test,release,publish,deploy,operate}.yml",
+                ".gitea/workflows/{lint,build,test,release,publish,deploy,operate}.yml",
+                ".forgejo/workflows/{lint,build,test,release,publish,deploy,operate}.yml"
+            ],
+            "matchDepNames": ["!brigade"],
+            "enabled": false
+        },
+        {
+            "matchDepNames": ["brigade"],
+            "groupName": null,
+            "commitMessageTopic": "brigade",
+            // CI tooling: no release.
+            "semanticCommitType": "ci",
+            "postUpgradeTasks": {
+                "commands": [
+                    "git checkout -- .brigade/copier/answers.yml",
+                    "mise run brigade:update --defaults --vcs-ref {{{newVersion}}}"
+                ],
+                "executionMode": "branch"
+            }
+        }
+    ]
+}

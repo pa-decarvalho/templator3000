@@ -1,0 +1,39 @@
+# Pipeline stages, in order. Each stage runs its jobs' commands or its commands if it has
+# some (in order), otherwise every "<tool>:<stage>" task; tools have one file each in conf.d/.
+# A job is also a "<stage>-<name>" task, which CI runs as a job of its own.
+# Tasks run at the project root: dir is relative to this file's folder.
+
+[tasks.lint]
+description = "Stage: static checks"
+dir = "{{config_root}}/.."
+depends = [{ task = "*:lint", optional = true }]
+
+[tasks.build]
+description = "Stage: build"
+dir = "{{config_root}}/.."
+depends = [{ task = "*:build", optional = true }]
+
+[tasks.test]
+description = "Stage: tests"
+dir = "{{config_root}}/.."
+depends = [{ task = "*:test", optional = true }]
+
+[tasks.release]
+description = "Stage: release (CI runs it on pushes to the default branch)"
+dir = "{{config_root}}/.."
+depends = [{ task = "*:release", optional = true }]
+
+[tasks.publish]
+description = "Stage: publish (CI runs it on X.Y.Z tags or on a manual run)"
+dir = "{{config_root}}/.."
+depends = [{ task = "*:publish", optional = true }]
+
+[tasks.deploy]
+description = "Stage: deploy (CI runs it after publish, or on a manual run)"
+dir = "{{config_root}}/.."
+depends = [{ task = "*:deploy", optional = true }]
+
+[tasks.operate]
+description = "Stage: operate (CI runs it on manual runs, or GitLab schedules)"
+dir = "{{config_root}}/.."
+depends = [{ task = "*:operate", optional = true }]

@@ -1,0 +1,8 @@
+# taplo config (taplo fmt --check -c .brigade/configs/taplo.toml <brigade's TOML files>).
+# brigade-owned: updated by mise run brigade:update.
+# For your own settings, set taplo_config to your file.
+# It replaces the project's taplo.toml.
+[formatting]
+indent_string = "    "
+array_auto_expand = false
+array_auto_collapse = false

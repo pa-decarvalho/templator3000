@@ -1,3 +1,5 @@
+<!-- rumdl-disable MD013 -->
+
 # templator3000 — Architecture
 
 > Document de référence pour Claude Code.

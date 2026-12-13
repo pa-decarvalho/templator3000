@@ -1,0 +1,48 @@
+---
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_commit: 0.41.0
+_src_path: gh:pa-decarvalho/brigade
+build_commands: []
+build_enabled: true
+cargo_publish: false
+ci: github
+customize_tools: false
+deploy_auto: true
+deploy_commands: []
+deploy_enabled: true
+environments: []
+github_mirror: ''
+jobs: {}
+lint_commands: []
+lint_enabled: true
+operate_commands: []
+operate_enabled: true
+operate_schedule: ''
+presets: []
+publish_commands: []
+publish_enabled: true
+pypi_index: ''
+release_commands: []
+release_enabled: true
+renovate_automerge: false
+renovate_updates:
+- brigade
+- dependencies
+test_commands: []
+test_enabled: true
+tools:
+- brigade
+- yamllint
+- gitleaks
+- typos
+- editorconfig-checker
+- taplo
+- renovate
+- rumdl
+- lychee
+- ls-lint
+- zizmor
+- rust
+- releasaurus
+- gh
+- prek
