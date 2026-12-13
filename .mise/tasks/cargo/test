@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Rust tests"
+set -euo pipefail
+cargo test
