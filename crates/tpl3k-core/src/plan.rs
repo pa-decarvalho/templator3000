@@ -2,7 +2,7 @@
 //! Pure: the CLI shows it (`--dry-run`) or applies it.
 //!
 //! Each generated file compares three states: the base (the template's rendering at the
-//! last sync: its hash in the old lock, its content in the CLI's cache), the target (the new
+//! last sync: its hash in the old lock, its content in the project's cache), the target (the new
 //! rendering) and the local file. Changed on both sides, they go through a 3-way merge.
 
 use std::collections::{BTreeMap, BTreeSet};

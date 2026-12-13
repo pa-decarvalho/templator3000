@@ -61,8 +61,8 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   applied: each layer with its answers (defaults included), each generated
   file with its owner, strategy, source path, the hash of the template's
   rendering (the base of the next sync) and whether a conflict is open.
-- The base's content is kept in the user's cache (`~/.cache/tpl3k/blobs/`,
-  `TPL3K_CACHE_DIR`), named by its hash: see the decision below.
+- The base's content is kept in the project's cache (`.tpl3k/cache/`, ignored
+  by Git), named by its hash: see the decision below.
 - Per file, base (lock), target (new rendering) and local:
 
   | Case | Action |
@@ -98,13 +98,16 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 
 ### The merge base lives in a cache (#8)
 
-The lock keeps only the base's hash; its content is stored in the user's
-cache at each sync, as `<hash>` under `blobs/`.
+The lock keeps only the base's hash; its content is stored at each sync in
+`.tpl3k/cache/<hash>`, in the project. `.tpl3k/.gitignore` (`*`) keeps the
+folder out of Git, as `.ruff_cache` or `.pytest_cache` do.
 
 - Rendering the locked commit again with the locked answers, as first
   planned, needs a Git source: a local folder template has no history, its
   old version is gone. The cache works for both.
-- Missing base (another machine, cache cleared): the file is merged with an
+- In the project rather than in `~/.cache`: no home folder needed (CI
+  containers), the cache goes with the project, no dependency to find it.
+- Missing base (another machine, fresh clone, `git clean -fdX`): the file is merged with an
   empty base, so every difference is a conflict to sort once. A Git source
   will rebuild it from the locked commit instead (#9).
 - Rejected: storing the bases in the project (`.tpl3k/base/`), every

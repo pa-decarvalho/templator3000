@@ -97,10 +97,9 @@ pub fn sync(
         }
     }
     // The cache only gives bases: without it, files changed on both sides are conflicts.
-    let cache = cache_dir();
+    let cache = root.join(".tpl3k/cache");
     let mut bases = BTreeMap::new();
     for base in old.files.values() {
-        let Some(cache) = &cache else { break };
         match fs::read(cache.join(blob_name(&base.hash))) {
             Ok(content) => {
                 bases.insert(base.hash.clone(), content);
@@ -135,7 +134,14 @@ pub fn sync(
     }
     apply(&root, &plan)?;
     // The renderings are the bases of the next sync.
-    if let (Some((_, tree, _, _)), Some(cache)) = (&rendered, &cache) {
+    if let Some((_, tree, _, _)) = &rendered {
+        // Git ignores the whole folder, without a line in the project's .gitignore.
+        let ignore = root.join(".tpl3k/.gitignore");
+        if !ignore.exists()
+            && let Err(e) = write_atomic(&ignore, b"*\n", false)
+        {
+            eprintln!("warning: {e:?}");
+        }
         for entry in tree.values() {
             let blob = cache.join(blob_name(&plan::hash(&entry.content)));
             if !blob.exists()
@@ -155,17 +161,6 @@ pub fn sync(
         println!("Conflicts written: fix the files (`tpl3k resolve` to close them: #8).");
     }
     Ok(plan.has_conflicts())
-}
-
-/// `TPL3K_CACHE_DIR`, else the user's cache folder (`~/.cache/tpl3k` on Linux).
-fn cache_dir() -> Option<PathBuf> {
-    let dir = match std::env::var_os("TPL3K_CACHE_DIR") {
-        Some(dir) => PathBuf::from(dir),
-        None => directories::ProjectDirs::from("", "", "tpl3k")?
-            .cache_dir()
-            .to_path_buf(),
-    };
-    Some(dir.join("blobs"))
 }
 
 fn blob_name(hash: &str) -> &str {

@@ -9,12 +9,11 @@ fn tpl3k(dir: &Path, args: &[&str]) -> String {
     tpl3k_code(dir, args, 0)
 }
 
-/// Runs in `dir`, with its own cache, and checks the exit code.
+/// Runs in `dir` and checks the exit code.
 fn tpl3k_code(dir: &Path, args: &[&str], code: i32) -> String {
     let out = Command::cargo_bin("tpl3k")
         .unwrap()
         .current_dir(dir)
-        .env("TPL3K_CACHE_DIR", dir.join(".cache"))
         .args(args)
         .assert()
         .code(code);
@@ -44,6 +43,8 @@ fn sync_writes_once_then_keeps_local_changes() {
     assert!(out.contains("write     pyproject.toml"), "{out}");
     assert!(read(d, "pyproject.toml").contains(">=3.12"));
     let lock = read(d, "tpl3k.lock");
+    assert_eq!(read(d, ".tpl3k/.gitignore"), "*\n");
+    assert!(d.join(".tpl3k/cache").read_dir().unwrap().count() > 0);
     assert!(
         lock.contains("[files.\"src/my_app/__init__.py\"]"),
         "{lock}"
