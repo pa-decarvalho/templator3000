@@ -1,5 +1,5 @@
 ---
-source: crates/tpl3k-cli/tests/render.rs
+source: crates/tpl3k/tests/render.rs
 expression: listing(dest.path())
 ---
 == .gitlab-ci.yml
