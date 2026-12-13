@@ -52,6 +52,38 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - `tpl3k render <src> <dest>` renders a local template without manifest or
   lock; when any target already exists, it writes nothing.
 
+## Sync
+
+`tpl3k sync` brings the project in line with `tpl3k.toml`. `tpl3k-core` plans
+(pure), the CLI shows the plan (`--dry-run`) or applies it.
+
+- `tpl3k.lock` (written by the tool, committed) holds what the last sync
+  applied: each layer with its answers (defaults included), each generated
+  file with its owner, strategy, source path and the hash of the content
+  written. That hash is the base of the next sync.
+- Per file, base (lock), target (new rendering) and local:
+
+  | Case | Action |
+  | --- | --- |
+  | new, no local file | write |
+  | new, local file equal | track it |
+  | new, local file different | conflict, local kept (`create-only`: tracked as is) |
+  | local = base | write the target |
+  | target = base, or local = target | nothing |
+  | changed on both sides | conflict, local kept, base kept (merge: #8); `overwrite` writes |
+  | deleted locally | kept deleted, said once |
+  | no longer rendered | deleted if local = base, else kept and no longer tracked |
+
+- Strategies: `merge` (default), `overwrite`, `create-only` (written once,
+  never updated nor deleted), `ignore`. The template sets them per source
+  file; the project's `[files."<glob>"]` rules win, the last match first.
+- Every write goes to a temporary file renamed over the target; the lock is
+  written last and only when it changed: an interrupted sync can be run
+  again, and a second sync writes nothing.
+- Answers given at a prompt are saved in the layer's `answers`, so the next
+  sync does not ask again; `--no-input` never asks.
+- One local layer for now: several layers come with #10, Git sources with #9.
+
 ## Decisions
 
 ### Template manifest in TOML (#3)

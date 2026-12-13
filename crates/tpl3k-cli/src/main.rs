@@ -1,3 +1,4 @@
+mod sync;
 mod template;
 
 use std::path::{Path, PathBuf};
@@ -37,7 +38,7 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Create tpl3k.toml, ask the missing answers, then sync
+    /// Create tpl3k.toml; with a template, ask the missing answers, then sync
     Init {
         /// Template to use as the first layer
         src: Option<String>,
@@ -100,10 +101,27 @@ fn main() -> Result<()> {
             if adopt {
                 bail!("init --adopt is not implemented yet (#11)");
             }
-            init(&cli.manifest, src.as_deref())
+            init(&cli.manifest, src.as_deref())?;
+            if src.is_some() {
+                sync::sync(&cli.manifest, false, false)?;
+            }
+            Ok(())
         }
         Command::Render { src, dest } => render(&src, &dest),
-        Command::Sync { .. } => todo_in(7),
+        Command::Sync {
+            dry_run,
+            no_input,
+            layer,
+            restore,
+        } => {
+            if layer.is_some() {
+                bail!("sync --layer is not implemented yet (#10)");
+            }
+            if restore.is_some() {
+                bail!("sync --restore is not implemented yet (#8)");
+            }
+            sync::sync(&cli.manifest, dry_run, no_input)
+        }
         Command::Diff { .. } | Command::Status | Command::Resolve { .. } | Command::Check => {
             todo_in(8)
         }

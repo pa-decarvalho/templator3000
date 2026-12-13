@@ -1,10 +1,11 @@
 //! The project manifest, `tpl3k.toml`: written by the human, edited by the tool with
 //! `toml_edit` so that comments and order are kept (docs/design.md, #4).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::fmt;
 
-use serde::Deserialize;
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
 use toml_edit::DocumentMut;
 
 use crate::Error;
@@ -16,8 +17,9 @@ pub struct Manifest {
     pub vars: toml::Table,
     #[serde(default)]
     pub layers: Vec<Layer>,
+    /// Keyed by glob on the generated paths, in order: the last match wins.
     #[serde(default)]
-    pub files: BTreeMap<String, FileRule>,
+    pub files: IndexMap<String, FileRule>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -56,9 +58,10 @@ pub struct FileRule {
     pub owner: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Strategy {
+    #[default]
     Merge,
     Overwrite,
     CreateOnly,
@@ -107,6 +110,24 @@ impl ManifestFile {
 
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    /// Records an answer in `[layers.answers]` of the layer at `index`, the rest untouched.
+    pub fn set_answer(&mut self, index: usize, key: &str, value: &toml::Value) {
+        let layer = self.doc["layers"]
+            .as_array_of_tables_mut()
+            .and_then(|layers| layers.get_mut(index))
+            .expect("the layer exists");
+        let answers = layer
+            .entry("answers")
+            .or_insert_with(toml_edit::table)
+            .as_table_mut()
+            .expect("answers is a table");
+        let edited: toml_edit::Value = value.to_string().parse().expect("a TOML value");
+        answers[key] = toml_edit::value(edited);
+        self.manifest.layers[index]
+            .answers
+            .insert(key.to_owned(), value.clone());
     }
 }
 
@@ -178,6 +199,28 @@ strategy = "ignore"
         assert!(matches!(ManifestFile::parse(typo), Err(Error::Manifest(_))));
         let strategy = "[files.\"a\"]\nstrategy = \"replace\"\n";
         assert!(ManifestFile::parse(strategy).is_err());
+    }
+
+    #[test]
+    fn set_answer_keeps_the_rest() {
+        let mut file = ManifestFile::parse(EXAMPLE).unwrap();
+        file.set_answer(0, "project_name", &toml::Value::from("x"));
+        file.set_answer(1, "use_click", &toml::Value::from(false));
+        let text = file.to_string();
+        assert!(text.contains("version = \"^2.1\"          # semver range"));
+        let again = ManifestFile::parse(&text).unwrap();
+        assert_eq!(
+            again.manifest().layers[0].answers["project_name"].as_str(),
+            Some("x")
+        );
+        assert_eq!(
+            again.manifest().layers[1].answers["use_click"].as_bool(),
+            Some(false)
+        );
+        assert_eq!(
+            file.manifest().layers[1].answers["use_click"].as_bool(),
+            Some(false)
+        );
     }
 
     #[test]

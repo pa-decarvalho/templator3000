@@ -1,5 +1,5 @@
 ---
-# Runs on pull requests: mise run test.
+# Runs on pull requests: mise run test, on Linux, macOS and Windows.
 name: Test
 
 on:
@@ -14,12 +14,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  os:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: rust # only what the tests need
       - run: mise run test
+
+  # The check the main branch requires: green only when every OS is.
+  test:
+    if: always()
+    needs: os
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.os.result }}
