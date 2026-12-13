@@ -1,7 +1,7 @@
 ---
 # On a release tag X.Y.Z (pushed by Releasaurus, release.yml): builds tpl3k for each platform
-# and uploads the archives to that GitHub release, where mise's github: backend finds them.
-# Run it by hand on a tag to upload again. On a pull request that changes the code, its
+# and uploads the archives to that GitHub release, where mise's github: backend finds them;
+# publishes the crates to crates.io. Run it by hand on a tag to publish again. On a pull request that changes the code, its
 # dependencies or this file: build only.
 name: Publish
 
@@ -57,11 +57,11 @@ jobs:
           path: dist/
 
   # Apart from the builds: only this job can write to the repository.
-  upload:
+  publish:
     if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20 # cargo publish builds each crate
     permissions:
       contents: write # gh release upload
     steps:
@@ -69,14 +69,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          install: false # gh is on the runner
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
-      - run: mise run publish
+      # One step each (not `mise run publish`): a crates.io failure leaves the binaries uploaded.
+      - run: mise run gh:publish
         env:
-          MISE_TASK_RUN_AUTO_INSTALL: false # gh only, not the Rust toolchain
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
+      - run: mise run cargo:publish
+        env:
+          TAG: ${{ github.ref_name }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }} # publish-new only: #41

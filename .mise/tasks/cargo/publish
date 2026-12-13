@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#MISE description="Publishes the crates' version $TAG to crates.io, skipping one already there"
+set -euo pipefail
+: "${TAG:?the release tag, X.Y.Z}"
+grep -qx "version = \"$TAG\"" Cargo.toml || { echo "Cargo.toml is not at version $TAG" >&2; exit 1; }
+# Dependencies first. A rerun after a partial publish skips what crates.io already has.
+for crate in tpl3k-core tpl3k; do
+  index=$(curl -fsS "https://index.crates.io/${crate:0:2}/${crate:2:2}/$crate" 2>/dev/null || true)
+  if [[ $index == *"\"vers\":\"$TAG\""* ]]; then
+    echo "$crate $TAG is already on crates.io"
+  else
+    cargo publish --locked -p "$crate"
+  fi
+done
