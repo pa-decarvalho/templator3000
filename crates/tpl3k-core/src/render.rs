@@ -131,7 +131,11 @@ fn render_str(env: &Environment, text: &str, ctx: &toml::Table, at: &str) -> Res
 pub(crate) fn check_path(path: &str) -> Result<(), Error> {
     let bad = path.starts_with('/')
         || path.contains(['\\', ':'])
-        || path.split('/').any(|s| matches!(s, "" | "." | ".."));
+        || path.split('/').any(|s| matches!(s, "" | "." | ".."))
+        // tpl3k's own files, in any case: macOS and Windows ignore it.
+        || [".tpl3k", "tpl3k.toml", "tpl3k.lock"].iter().any(|own| {
+            path.split('/').next().is_some_and(|first| first.eq_ignore_ascii_case(own))
+        });
     if bad {
         return Err(Error::InvalidPath(path.to_owned()));
     }
@@ -265,6 +269,9 @@ when = "{{ click }}"
             "a\\b",
             "C:/x",
             "{{ name }}/../../x",
+            ".tpl3k/cache/x",
+            "tpl3k.lock",
+            "TPL3K.LOCK",
         ] {
             let r = render(&spec, &tree(&[(path, "")]), &a);
             assert!(matches!(r, Err(Error::InvalidPath(_))), "{path}");

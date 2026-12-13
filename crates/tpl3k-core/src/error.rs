@@ -30,6 +30,15 @@ pub enum Error {
     #[diagnostic(code(tpl3k::template::invalid))]
     InvalidTemplate(String),
 
+    #[error("{src}: {reason}")]
+    #[diagnostic(
+        code(tpl3k::layer::version),
+        help(
+            "version is a tag or a semver range (\"^2.1\"), else give branch or rev, one of the three"
+        )
+    )]
+    LayerVersion { src: String, reason: String },
+
     #[error("the template needs tpl3k {required} or later, this is {current}")]
     #[diagnostic(code(tpl3k::template::tool_version))]
     ToolVersion { required: String, current: String },
@@ -59,10 +68,13 @@ pub enum Error {
     #[diagnostic(code(tpl3k::render::not_utf8))]
     NotUtf8(String),
 
-    #[error("rendered path {0:?} leaves the project or is malformed")]
+    #[error("rendered path {0:?} leaves the project, is malformed or is tpl3k's own")]
     #[diagnostic(
         code(tpl3k::render::path),
-        help("a rendered path is relative, `/` separated, without `.`, `..` or empty parts")
+        help(
+            "a rendered path is relative, `/` separated, without `.`, `..` or empty parts, and \
+              not tpl3k.toml, tpl3k.lock or under .tpl3k/"
+        )
     )]
     InvalidPath(String),
 

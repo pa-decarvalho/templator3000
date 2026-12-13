@@ -7,6 +7,7 @@ use miette::Result;
 use tpl3k_core::plan::{self, Action, State};
 
 use crate::Format;
+use crate::git::Git;
 use crate::sync::{self, prepare, read_local, read_lock, write_atomic};
 
 pub fn status(manifest: &Path, format: Format) -> Result<()> {
@@ -31,8 +32,8 @@ pub fn status(manifest: &Path, format: Format) -> Result<()> {
 }
 
 /// The unified diff of what a sync would write or delete, for `path` or every file.
-pub fn diff(manifest: &Path, path: Option<&str>) -> Result<()> {
-    let prepared = prepare(manifest, true, None)?;
+pub fn diff(manifest: &Path, git: Git, path: Option<&str>) -> Result<()> {
+    let prepared = prepare(manifest, git, true, None)?;
     let empty = Vec::new();
     for action in &prepared.plan.actions {
         let (p, new) = match action {
@@ -79,8 +80,8 @@ pub fn resolve(manifest: &Path, path: &str) -> Result<()> {
 }
 
 /// Returns whether the project drifted from its templates or has an open conflict.
-pub fn check(manifest: &Path, format: Format) -> Result<bool> {
-    let prepared = prepare(manifest, true, None)?;
+pub fn check(manifest: &Path, git: Git, format: Format) -> Result<bool> {
+    let prepared = prepare(manifest, git, true, None)?;
     // Skips write nothing: what they change is in the lock.
     let mut drift: Vec<&str> = prepared
         .plan

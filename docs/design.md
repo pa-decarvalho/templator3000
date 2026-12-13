@@ -44,9 +44,10 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   File and folder names are always rendered.
 - The engine is sandboxed: no loader (no `include` of other files), no
   environment, undefined variables are errors. The output is deterministic:
-  #8 renders the base again from the lock.
+  a Git layer's base is rendered again from the lock.
 - A rendered path is relative, `/` separated, without `.`, `..`, empty parts,
-  `\` or `:`; two files rendering to one path, or a file to the folder of
+  `\` or `:`, and is not tpl3k's own (`tpl3k.toml`, `tpl3k.lock`, under
+  `.tpl3k/`); two files rendering to one path, or a file to the folder of
   another, are an error.
 - The executable bit is kept; symlinks are refused.
 - `tpl3k render <src> <dest>` renders a local template without manifest or
@@ -102,7 +103,30 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   change something (a file or the lock) or a conflict is open.
 - `--format json` for `status` and `check`.
 - Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift.
-- One local layer for now: several layers come with #10, Git sources with #9.
+- One layer for now: several layers come with #10.
+
+## Git sources
+
+- `src = "git+<url>"` (any URL or path `git` takes; `https://…` and
+  `ssh://…` work without the prefix). The `git` command does the work: its
+  SSH keys and credential helpers apply.
+- What the layer asks for: `version` (a tag, `v` prefix optional either
+  way, else a semver range against the `[v]X.Y.Z` tags; a bare `X.Y.Z` is
+  that version only, not `^X.Y.Z`), `branch` or `rev`, one of the three. No
+  constraint: the highest release tag, else the default branch.
+- A relative source is read from the manifest's folder. Messages never show
+  credentials written in a URL.
+- The lock pins it (`resolved_version`, `commit`): `sync` keeps the locked
+  commit while it answers the manifest, and fetches only when the manifest
+  asks for something else or the commit is missing. Moving within the range
+  is `upgrade`'s job.
+- One bare repository per source in `.tpl3k/git/`, next to the merge cache;
+  the template is read at the commit (`git ls-tree`, `git cat-file`), no
+  checkout. A file's executable bit is its Git mode (`100755`).
+- A missing merge base is rendered again from the locked commit with the
+  locked answers.
+- `--offline` never fetches: what `.tpl3k/git/` lacks is an error.
+- `--verbose` prints each `git` command.
 
 ## Decisions
 
@@ -117,9 +141,10 @@ folder out of Git, as `.ruff_cache` or `.pytest_cache` do.
   old version is gone. The cache works for both.
 - In the project rather than in `~/.cache`: no home folder needed (CI
   containers), the cache goes with the project, no dependency to find it.
-- Missing base (another machine, fresh clone, `git clean -fdX`): the file is merged with an
-  empty base, so every difference is a conflict to sort once. A Git source
-  will rebuild it from the locked commit instead (#9).
+- Missing base (another machine, fresh clone, `git clean -fdX`): a Git
+  source renders it again from the locked commit; a local folder cannot, the
+  file is merged with an empty base and every difference is a conflict to
+  sort once.
 - Rejected: storing the bases in the project (`.tpl3k/base/`), every
   generated file twice in the repository for a rare case.
 

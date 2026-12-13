@@ -1,3 +1,4 @@
+mod git;
 mod inspect;
 mod sync;
 mod template;
@@ -102,6 +103,10 @@ fn main() -> Result<ExitCode> {
 }
 
 fn run(cli: Cli) -> Result<u8> {
+    let git = git::Git {
+        offline: cli.offline,
+        verbose: cli.verbose,
+    };
     let conflicts = |written: bool| if written { 2 } else { 0 };
     match cli.command {
         Command::Init { src, adopt } => {
@@ -113,7 +118,7 @@ fn run(cli: Cli) -> Result<u8> {
             if src.is_none() {
                 return Ok(0);
             }
-            let written = sync::sync(&cli.manifest, false, false, None).map_err(|e| {
+            let written = sync::sync(&cli.manifest, false, false, git, None).map_err(|e| {
                 let path = cli.manifest.display();
                 e.wrap_err(format!("{path} was created: fix it, then run `tpl3k sync`"))
             })?;
@@ -130,17 +135,20 @@ fn run(cli: Cli) -> Result<u8> {
                 bail!("sync --layer is not implemented yet (#10)");
             }
             let restore = restore.as_deref().map(project_path);
-            sync::sync(&cli.manifest, dry_run, no_input, restore.as_deref()).map(conflicts)
+            sync::sync(&cli.manifest, dry_run, no_input, git, restore.as_deref()).map(conflicts)
         }
         Command::Status => inspect::status(&cli.manifest, cli.format).map(|()| 0),
-        Command::Diff { path } => {
-            inspect::diff(&cli.manifest, path.as_deref().map(project_path).as_deref()).map(|()| 0)
-        }
+        Command::Diff { path } => inspect::diff(
+            &cli.manifest,
+            git,
+            path.as_deref().map(project_path).as_deref(),
+        )
+        .map(|()| 0),
         Command::Resolve { path } => {
             inspect::resolve(&cli.manifest, &project_path(&path)).map(|()| 0)
         }
         Command::Check => {
-            inspect::check(&cli.manifest, cli.format).map(|drift| if drift { 3 } else { 0 })
+            inspect::check(&cli.manifest, git, cli.format).map(|drift| if drift { 3 } else { 0 })
         }
         Command::Outdated | Command::Upgrade { .. } => todo_in(9),
         Command::Add { .. } | Command::Remove { .. } | Command::Set { .. } => todo_in(10),
@@ -172,7 +180,7 @@ fn init(path: &Path, src: Option<&str>) -> Result<()> {
 /// folder, where `sync` reads it.
 fn relative_to_manifest(manifest: &Path, src: String) -> String {
     let dir = manifest.parent().filter(|d| !d.as_os_str().is_empty());
-    let local = !(src.starts_with("git+") || src.contains("://")) && Path::new(&src).is_relative();
+    let local = !git::is_git(&src) && Path::new(&src).is_relative();
     let (Some(dir), true) = (dir, local) else {
         return src;
     };

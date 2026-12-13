@@ -1,0 +1,253 @@
+//! Git sources: one bare repository per source under `.tpl3k/git/`, fed by the `git`
+//! command (its SSH keys and credential helpers). A template is read at a commit, without a
+//! checkout: `ls-tree` gives the files and their mode, `cat-file` their content.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use miette::{IntoDiagnostic, Result, WrapErr, bail, miette};
+use tpl3k_core::model::{FileEntry, Layer, TemplateSpec, Tree};
+use tpl3k_core::plan;
+use tpl3k_core::resolve::{self, Wanted};
+
+/// The global options that touch Git.
+#[derive(Clone, Copy)]
+pub struct Git {
+    /// Never fetch: what is not in `.tpl3k/git/` is an error.
+    pub offline: bool,
+    /// Print each `git` command.
+    pub verbose: bool,
+}
+
+pub fn is_git(src: &str) -> bool {
+    src.starts_with("git+") || src.contains("://")
+}
+
+pub struct Repo {
+    /// The project root, absolute: git runs there, so a relative source is read from it.
+    root: PathBuf,
+    dir: PathBuf,
+    url: String,
+    /// The URL without its credentials, for messages.
+    shown: String,
+    git: Git,
+}
+
+impl Git {
+    pub fn repo(self, root: &Path, src: &str) -> Result<Repo> {
+        let url = src.strip_prefix("git+").unwrap_or(src).to_owned();
+        let id = &plan::hash(url.as_bytes())["sha256:".len()..][..16];
+        let root = std::path::absolute(root).into_diagnostic()?;
+        let dir = root.join(".tpl3k/git").join(id);
+        let shown = redact(&url);
+        Ok(Repo {
+            root,
+            dir,
+            url,
+            shown,
+            git: self,
+        })
+    }
+}
+
+impl Repo {
+    /// Brings every branch and tag of the source, and its default branch as `refs/tpl3k/HEAD`.
+    pub fn fetch(&self) -> Result<()> {
+        if self.git.offline {
+            bail!("{}: needs a fetch, and --offline is set", self.shown);
+        }
+        if !self.dir.exists() {
+            let dir = self.dir.to_string_lossy();
+            self.run(&["init", "--quiet", "--bare", &dir], None)?;
+            // Git ignores the whole folder, without a line in the project's .gitignore.
+            let ignore = self.root.join(".tpl3k/.gitignore");
+            if !ignore.exists() {
+                fs::write(&ignore, "*\n").into_diagnostic()?;
+            }
+        }
+        let refs = [
+            "+refs/heads/*:refs/heads/*",
+            "+refs/tags/*:refs/tags/*",
+            "+HEAD:refs/tpl3k/HEAD",
+        ];
+        let mut args = vec![
+            "fetch",
+            "--quiet",
+            "--prune",
+            "--no-tags",
+            self.url.as_str(),
+        ];
+        args.extend(refs);
+        self.git(&args)?;
+        Ok(())
+    }
+
+    pub fn has(&self, commit: &str) -> bool {
+        let rev = format!("{commit}^{{commit}}");
+        self.dir.exists() && self.git(&["cat-file", "-e", &rev]).is_ok()
+    }
+
+    /// The tag (or branch) and commit the layer asks for, from what was fetched.
+    pub fn resolve(&self, layer: &Layer) -> Result<(Option<String>, String)> {
+        let (version, rev) = match resolve::wanted(layer)? {
+            Wanted::Tag(constraint) => {
+                let tags = String::from_utf8_lossy(&self.git(&["tag", "--list"])?).into_owned();
+                let tags: Vec<String> = tags.lines().map(String::from).collect();
+                match resolve::pick_tag(&layer.src, constraint, &tags)? {
+                    Some(tag) => (Some(tag.clone()), format!("refs/tags/{tag}")),
+                    None => (None, "refs/tpl3k/HEAD".to_owned()),
+                }
+            }
+            Wanted::Branch(b) => (Some(b.to_owned()), format!("refs/heads/{b}")),
+            Wanted::Rev(r) => (Some(r.to_owned()), r.to_owned()),
+        };
+        let rev = format!("{rev}^{{commit}}");
+        let commit = self
+            .git(&["rev-parse", "--verify", "--quiet", &rev])
+            .wrap_err_with(|| format!("{}: {} not found", self.shown, &rev[..rev.len() - 9]))?;
+        Ok((version, String::from_utf8_lossy(&commit).trim().to_owned()))
+    }
+
+    /// `template.toml` and `files/` at `commit`; the executable bit is Git's mode `100755`.
+    pub fn read(&self, commit: &str) -> Result<(TemplateSpec, Tree)> {
+        let listing = self.git(&["ls-tree", "-r", "-z", "--full-tree", commit])?;
+        let mut spec = None;
+        let mut entries = Vec::new();
+        for line in listing.split(|b| *b == 0).filter(|l| !l.is_empty()) {
+            let line = std::str::from_utf8(line)
+                .map_err(|_| miette!("{}: a path is not UTF-8", self.shown))?;
+            let (meta, path) = line
+                .split_once('\t')
+                .expect("ls-tree: <mode> <type> <id>\\t<path>");
+            let mut meta = meta.split(' ');
+            let (mode, id) = (meta.next().unwrap_or(""), meta.nth(1).unwrap_or(""));
+            if path == "template.toml" {
+                spec = Some(id.to_owned());
+            } else if let Some(source) = path.strip_prefix("files/") {
+                if mode != "100644" && mode != "100755" {
+                    bail!(
+                        "{}: files/{source}: only plain files are supported (mode {mode})",
+                        self.shown
+                    );
+                }
+                entries.push((source.to_owned(), id.to_owned(), mode == "100755"));
+            }
+        }
+        let spec = spec.ok_or_else(|| miette!("{}: no template.toml at {commit}", self.shown))?;
+        let ids: Vec<&str> = std::iter::once(spec.as_str())
+            .chain(entries.iter().map(|e| e.1.as_str()))
+            .collect();
+        let mut contents = self.blobs(&ids)?.into_iter();
+        let spec = contents.next().expect("one blob per id");
+        let spec = String::from_utf8(spec)
+            .map_err(|_| miette!("{}: template.toml is not UTF-8", self.shown))?;
+        let spec = TemplateSpec::parse(&spec)?;
+        let tree = entries
+            .into_iter()
+            .zip(contents)
+            .map(|((source, _, executable), content)| {
+                let entry = FileEntry {
+                    content,
+                    executable,
+                    source: source.clone(),
+                };
+                (source, entry)
+            })
+            .collect();
+        Ok((spec, tree))
+    }
+
+    /// The contents of the blobs, in order: `git cat-file --batch`.
+    fn blobs(&self, ids: &[&str]) -> Result<Vec<Vec<u8>>> {
+        let input = ids.join("\n") + "\n";
+        let out = self.git_with(&["cat-file", "--batch"], Some(input.as_bytes()))?;
+        let mut rest = &out[..];
+        let mut blobs = Vec::new();
+        for _ in ids {
+            let end = rest
+                .iter()
+                .position(|b| *b == b'\n')
+                .ok_or_else(|| miette!("git cat-file: short output"))?;
+            let header = String::from_utf8_lossy(&rest[..end]);
+            let size: usize = header
+                .rsplit(' ')
+                .next()
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| miette!("git cat-file: {header}"))?;
+            let start = end + 1;
+            blobs.push(rest[start..start + size].to_vec());
+            rest = &rest[start + size + 1..];
+        }
+        Ok(blobs)
+    }
+
+    fn git(&self, args: &[&str]) -> Result<Vec<u8>> {
+        self.git_with(args, None)
+    }
+
+    fn git_with(&self, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
+        let dir = self.dir.to_string_lossy();
+        let mut all = vec!["--git-dir", &dir];
+        all.extend(args);
+        self.run(&all, input)
+    }
+
+    fn run(&self, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
+        let command = redact(&args.join(" "));
+        if self.git.verbose {
+            eprintln!("git {command}");
+        }
+        let mut child = Command::new("git")
+            .args(args)
+            .current_dir(&self.root)
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .into_diagnostic()
+            .wrap_err("cannot run git: is it installed?")?;
+        // Written from a thread: git answers while it reads, both pipes can fill up.
+        let writer = input.map(|input| {
+            let mut stdin = child.stdin.take().expect("piped");
+            let input = input.to_vec();
+            std::thread::spawn(move || stdin.write_all(&input))
+        });
+        let out = child.wait_with_output().into_diagnostic()?;
+        let written = writer.map(|w| w.join().expect("writer thread"));
+        // git's own error first: a writer cut short by it only says "broken pipe".
+        if !out.status.success() {
+            let stderr = redact(String::from_utf8_lossy(&out.stderr).trim());
+            bail!("git {command} failed: {stderr}");
+        }
+        written.transpose().into_diagnostic()?;
+        Ok(out.stdout)
+    }
+}
+
+/// `scheme://user:secret@host/...` without `user:secret`.
+fn redact(s: &str) -> String {
+    let Some(start) = s.find("://").map(|i| i + 3) else {
+        return s.to_owned();
+    };
+    let end = s[start..].find('/').map_or(s.len(), |i| start + i);
+    match s[start..end].rfind('@') {
+        Some(at) => format!("{}***{}", &s[..start], &s[start + at..]),
+        None => s.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn redacts_credentials() {
+        let r = super::redact("fetch https://me:ghp_x@github.com/o/t.git +HEAD");
+        assert_eq!(r, "fetch https://***@github.com/o/t.git +HEAD");
+        assert_eq!(super::redact("../tpl"), "../tpl");
+    }
+}
