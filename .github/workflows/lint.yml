@@ -1,6 +1,5 @@
 ---
-# brigade-owned: updated by mise run brigade:update, do not edit.
-# Runs on pull requests: mise run lint (.brigade/stages.toml).
+# Runs on pull requests: mise run lint.
 name: Lint
 
 on:
@@ -10,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  # One group per pull request (its ref): a new push cancels the older run.
+  # One group per pull request: a new push cancels the older run.
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
@@ -22,5 +21,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: mise run lint # zizmor: ignore[self-repository]
-        uses: ./.brigade/ci/github/actions/lint
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - run: mise run lint
