@@ -124,7 +124,10 @@ fn run(cli: Cli) -> Result<u8> {
                 let path = cli.manifest.display();
                 e.wrap_err(format!("{path} was created: fix it, then run `tpl3k sync`"))
             })?;
-            pin_major(&cli.manifest)?;
+            // The project is generated: a manifest left without `version` is only a warning.
+            if let Err(e) = pin_major(&cli.manifest) {
+                eprintln!("warning: {e:?}");
+            }
             Ok(conflicts(written))
         }
         Command::Render { src, dest } => render(&src, &dest).map(|()| 0),
@@ -176,7 +179,8 @@ fn render(src: &Path, dest: &Path) -> Result<()> {
 }
 
 /// After `init` from a Git template resolved to a release: `version = "^X.Y.Z"`, so that
-/// `upgrade` stays on that major version, as `cargo add` does.
+/// `upgrade` keeps compatible versions (the same major, the same minor for 0.x), as
+/// `cargo add` does.
 fn pin_major(manifest_path: &Path) -> Result<()> {
     let text = std::fs::read_to_string(manifest_path).into_diagnostic()?;
     let mut manifest = ManifestFile::parse(&text)?;
