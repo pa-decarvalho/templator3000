@@ -1,0 +1,6 @@
+[project]
+name = "{{ project_name }}"
+requires-python = ">={{ python_version }}"
+{%- if use_click %}
+dependencies = ["click"]
+{%- endif %}

@@ -1,0 +1,2 @@
+test:
+  script: echo "${{ CI_JOB_NAME }}"

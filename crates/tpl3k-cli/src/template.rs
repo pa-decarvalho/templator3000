@@ -1,0 +1,160 @@
+//! Reading a local template and writing a rendering: the file system side of `tpl3k render`.
+
+use std::fs;
+use std::io::{self, IsTerminal, Write};
+use std::path::Path;
+
+use inquire::{Confirm, CustomType, MultiSelect, Select, Text};
+use miette::{IntoDiagnostic, Result, WrapErr, miette};
+use tpl3k_core::model::{FileEntry, Question, QuestionType, TemplateSpec, Tree};
+
+pub fn read(src: &Path) -> Result<(TemplateSpec, Tree)> {
+    let spec_path = src.join("template.toml");
+    let text = fs::read_to_string(&spec_path)
+        .into_diagnostic()
+        .wrap_err_with(|| format!("cannot read {}", spec_path.display()))?;
+    let spec = TemplateSpec::parse(&text)?;
+    let root = src.join("files");
+    let mut tree = Tree::new();
+    walk(&root, &root, &mut tree).wrap_err_with(|| format!("cannot read {}", root.display()))?;
+    Ok((spec, tree))
+}
+
+fn walk(root: &Path, dir: &Path, tree: &mut Tree) -> Result<()> {
+    for entry in fs::read_dir(dir).into_diagnostic()? {
+        let entry = entry.into_diagnostic()?;
+        let path = entry.path();
+        // file_type() does not follow symlinks.
+        let kind = entry.file_type().into_diagnostic()?;
+        if kind.is_symlink() {
+            return Err(miette!("{}: symlinks are not supported", path.display()));
+        }
+        if kind.is_dir() {
+            walk(root, &path, tree)?;
+            continue;
+        }
+        let rel: Vec<_> = path
+            .strip_prefix(root)
+            .expect("under root")
+            .iter()
+            .map(|c| {
+                c.to_str()
+                    .ok_or_else(|| miette!("{}: not UTF-8", path.display()))
+            })
+            .collect::<Result<_>>()?;
+        let source = rel.join("/");
+        let content = fs::read(&path).into_diagnostic()?;
+        let executable = is_executable(&entry.metadata().into_diagnostic()?);
+        tree.insert(
+            source.clone(),
+            FileEntry {
+                content,
+                executable,
+                source,
+            },
+        );
+    }
+    Ok(())
+}
+
+/// Writes every file under `dest`, never over an existing one: checked for all files first,
+/// so a refused rendering writes nothing.
+pub fn write(dest: &Path, tree: &Tree) -> Result<()> {
+    if let Some(path) = tree.keys().find(|p| dest.join(p).exists()) {
+        return Err(miette!("{} already exists", dest.join(path).display()));
+    }
+    for (path, entry) in tree {
+        let target = dest.join(path);
+        let wrote = (|| -> io::Result<()> {
+            fs::create_dir_all(target.parent().expect("has a parent"))?;
+            let mut file = fs::File::create_new(&target)?;
+            file.write_all(&entry.content)?;
+            if entry.executable {
+                set_executable(&file)?;
+            }
+            Ok(())
+        })();
+        wrote
+            .into_diagnostic()
+            .wrap_err_with(|| format!("cannot write {}", target.display()))?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn is_executable(meta: &fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn is_executable(_: &fs::Metadata) -> bool {
+    false
+}
+
+#[cfg(unix)]
+fn set_executable(file: &fs::File) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut perms = file.metadata()?.permissions();
+    // Executable for whoever can read it (umask kept), as git does.
+    perms.set_mode(perms.mode() | (perms.mode() & 0o444) >> 2);
+    file.set_permissions(perms)
+}
+
+#[cfg(not(unix))]
+fn set_executable(_: &fs::File) -> io::Result<()> {
+    Ok(())
+}
+
+/// Asks one question in the terminal; `None` without a terminal, on cancel, or for a
+/// `table` question (it must come from the manifest).
+pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
+    if !io::stdin().is_terminal() {
+        return None;
+    }
+    let help = q.help.as_deref().unwrap_or("");
+    let label = |v: &toml::Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+    let labels: Vec<String> = q.choices.iter().map(label).collect();
+    let value = match q.kind {
+        QuestionType::String => Text::new(name)
+            .with_help_message(help)
+            .prompt()
+            .ok()?
+            .into(),
+        QuestionType::Int => CustomType::<i64>::new(name)
+            .with_help_message(help)
+            .prompt()
+            .ok()?
+            .into(),
+        QuestionType::Bool => Confirm::new(name)
+            .with_help_message(help)
+            .prompt()
+            .ok()?
+            .into(),
+        // By index: two choices may show the same label (1 and "1").
+        QuestionType::Choice => {
+            let chosen = Select::new(name, labels)
+                .with_help_message(help)
+                .raw_prompt()
+                .ok()?;
+            q.choices[chosen.index].clone()
+        }
+        QuestionType::Multichoice => {
+            let chosen = MultiSelect::new(name, labels)
+                .with_help_message(help)
+                .raw_prompt()
+                .ok()?;
+            toml::Value::Array(chosen.iter().map(|c| q.choices[c.index].clone()).collect())
+        }
+        QuestionType::List => {
+            let text = Text::new(name)
+                .with_help_message("comma separated")
+                .prompt()
+                .ok()?;
+            let items = text.split(',').map(str::trim).filter(|s| !s.is_empty());
+            toml::Value::Array(items.map(toml::Value::from).collect())
+        }
+        QuestionType::Table => return None,
+    };
+    Some(value)
+}
