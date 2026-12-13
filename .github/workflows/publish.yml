@@ -2,11 +2,11 @@
 # Builds tpl3k for each platform. Called by release.yml once Releasaurus has tagged: the
 # archives go to that GitHub release, where mise's github: backend finds them. On a pull
 # request that changes the code, its dependencies or this file: build only.
-name: Binaries
+name: Publish
 
 on:
   pull_request:
-    paths: [.github/workflows/binaries.yml, .mise/**, Cargo.toml, Cargo.lock, "crates/**"]
+    paths: [.github/workflows/publish.yml, .mise/**, Cargo.toml, Cargo.lock, "crates/**"]
   workflow_call:
     inputs:
       tag:

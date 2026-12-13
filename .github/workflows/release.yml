@@ -1,6 +1,6 @@
 ---
 # Runs on pushes to main: mise run release (Releasaurus, releasaurus.toml), then the
-# binaries of a new release (binaries.yml).
+# binaries of a new release (publish.yml).
 name: Release
 
 on:
@@ -38,7 +38,7 @@ jobs:
       # The latest release, while it lacks binaries: the one just published, or one whose run
       # failed, was superseded (it may tag an older commit than this one) or uploaded only
       # some. Also after release-pr failed, the release being already out. 10 assets: the 5
-      # targets of binaries.yml, each with its .sha256.
+      # targets of publish.yml, each with its .sha256.
       - id: tag
         if: ${{ !cancelled() }}
         run: |
@@ -51,10 +51,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  binaries:
+  publish:
     needs: release
     if: ${{ !cancelled() && needs.release.outputs.tag != '' }}
-    uses: ./.github/workflows/binaries.yml
+    uses: ./.github/workflows/publish.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
     permissions:
