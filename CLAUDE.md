@@ -14,6 +14,8 @@ and the open decisions are GitHub issues; do not settle an open decision
 - Every change starts from an issue: branch `<issue#>-<short-name>` from
   `main`, then a PR that says `Closes #<n>`. Never commit to `main`; the user
   reviews and merges. Tests green on every branch.
+- After opening or pushing to a PR, run the `review` skill before handing it
+  over to the user.
 - PRs are squash-merged with their title: PR titles use Conventional Commits
   (`feat: ...`, `fix: ...`); issue titles stay plain words.
 - Tools and tasks in `mise.toml`: `mise run lint` (rustfmt, Clippy, typos)
