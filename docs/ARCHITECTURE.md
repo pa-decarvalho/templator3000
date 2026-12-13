@@ -31,13 +31,9 @@ Toute la logique de merge se teste donc en mémoire.
 - Pas de compatibilité avec `copier.yml`.
 - Pas de registre de templates : une source = un dépôt Git ou un chemin local.
 
-### Décisions encore ouvertes
+### Décisions ouvertes et travail à faire
 
-À trancher avec Philippe avant le jalon concerné ; ne pas trancher seul.
-
-1. **Nom** : `templator3000` / `tpl3k` est le choix retenu. Un dépôt GitHub homonyme existe (`sh1njure/templator3000`, apparemment vide ou inaccessible). Le nom de domaine et les collisions de commande (`command -v tpl3k`) restent à vérifier.
-2. **Format du manifeste de template** : TOML par défaut (`template.toml`), mais YAML (`template.yml`) est envisagé pour rester proche de `copier.yml`. Concerne le jalon 2.
-3. **L'outil écrit-il dans `tpl3k.toml` ?** Par défaut oui (`add`, `set` via `toml_edit`, commentaires préservés). Alternative : l'outil n'écrit jamais dans le manifeste et `add` affiche le bloc à coller. Concerne le jalon 1.
+Dans les issues GitHub : les décisions ouvertes (label `question` : #2, #3, #4) se tranchent avec Philippe, pas seul ; le travail par étape va de #5 à #11. Une décision prise est reportée dans ce document.
 
 ---
 
@@ -60,7 +56,7 @@ Toute la logique de merge se teste donc en mémoire.
 
 ## Formats de fichiers
 
-Les trois fichiers sont en TOML (voir décision ouverte n° 2 pour le manifeste de template).
+Les trois fichiers sont en TOML (manifeste de template : voir #3).
 `toml_edit` permet de réécrire `tpl3k.toml` en conservant commentaires et ordre.
 
 ### Manifeste projet — `tpl3k.toml`
@@ -312,7 +308,7 @@ tests/fixtures/  # sample templates, turned into Git repos at test time
 | Config | `serde`, `toml`, `toml_edit` |
 | Templates | `minijinja` (aucun loader de fichiers hors du template) |
 | Versions | `semver` |
-| Merge et diff | `diffy` (merge à 3 voies, à valider par un spike au jalon 4), `similar` (affichage) |
+| Merge et diff | `diffy` (merge à 3 voies, à valider par un spike, #8), `similar` (affichage) |
 | JSON | `serde_json` |
 | Fichiers | `globset`, `walkdir`, `tempfile`, `sha2` |
 | Prompts | `inquire` (désactivés hors TTY) |
@@ -352,17 +348,3 @@ Git : un sous-processus `git` en v1 plutôt que `gix`, pour hériter de l'authen
 - **Propriétés** (`proptest`) : idempotence, et aucun changement local perdu en stratégie `merge`.
 - **CI** : matrice Linux, macOS, Windows.
 - **Fixture réelle** : porter le template Copier existant de Philippe (Taskfile + GitLab CI) pour valider un cas concret.
-
----
-
-## Roadmap
-
-Un jalon = une branche, avec tests verts avant de passer au suivant.
-
-1. **Squelette** : CLI `clap`, erreurs `miette`, lecture/écriture de `tpl3k.toml` avec `toml_edit`, modèle de données. *Fini quand* `tpl3k init` produit un manifeste valide.
-2. **Rendu** : `template.toml`, questions et validation, `minijinja`, noms de fichiers templatables, `.j2`. *Fini quand* `tpl3k render <local dir> <dest>` fonctionne.
-3. **Sync simple** : une couche locale, lock, création et `overwrite`, staging atomique, idempotence. *Fini quand* deux `sync` d'affilée n'écrivent rien.
-4. **Merge à 3 voies** : reconstruction des bases, `merge`, conflits, `status`, `diff`, `resolve`, `check`. *Fini quand* une modification locale survit à un changement de réponse.
-5. **Sources Git** : clone et cache, tags semver, `outdated`, `upgrade`, `--offline`. *Fini quand* un upgrade depuis GitLab fonctionne.
-6. **Multi-couches** : `vars`, `exports`, propriété, collisions, `deep-merge`, `append`, `remove`. *Fini quand* base + python + ci composent sans conflit.
-7. **Finitions** : migrations, renommages, hooks opt-in, adoption, binaires de release, installation via mise.
