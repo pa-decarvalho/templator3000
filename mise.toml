@@ -1,0 +1,26 @@
+# templator3000's tools and tasks. CI runs `mise run lint`, `mise run test` on pull requests and
+# `mise run release` on main.
+min_version = "2026.11.0"
+
+[tools]
+rust = { version = "1.100.0", components = "rustfmt,clippy" }
+typos = "latest"
+"aqua:robgonnella/releasaurus" = "1.4.1"
+
+[tasks.lint]
+description = "Static checks (CI, on pull requests)"
+run = [
+  "cargo fmt --check",
+  "cargo clippy --all-targets -- -D warnings",
+  "typos",
+]
+
+[tasks.test]
+description = "Tests (CI, on pull requests)"
+run = "cargo test"
+
+[tasks.release]
+description = "Releasaurus (CI, on main): tags and publishes a merged release PR, then opens or updates the next one"
+# This order: release-pr fails while a merged release PR is not tagged. Needs RELEASAURUS_FORGE,
+# RELEASAURUS_REPO and RELEASAURUS_GITHUB_TOKEN (.github/workflows/release.yml sets them).
+run = "releasaurus release && releasaurus release-pr"

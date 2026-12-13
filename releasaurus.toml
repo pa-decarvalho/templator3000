@@ -1,0 +1,19 @@
+# Releasaurus reads the Conventional Commits on main (squash-merged PR titles), opens a release PR
+# with the next version and CHANGELOG.md, and once it is merged tags X.Y.Z (no "v") and publishes
+# the GitHub release (`mise run release`).
+
+# Release on feat, fix, perf, revert and breaking changes only: other commits are left out of
+# the version and CHANGELOG.md.
+[defaults.versioning.named_parsers]
+refactor.skip = true
+documentation.skip = true
+style.skip = true
+test.skip = true
+chore.skip = true
+ci.skip = true
+miscellaneous.skip = true
+
+[[package]]
+path = "."
+tag_prefix = ""
+release_type = "rust"

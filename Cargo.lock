@@ -5,9 +5,6 @@ version = 4
 [[package]]
 name = "tpl3k-cli"
 version = "0.0.0"
-dependencies = [
- "tpl3k-core",
-]
 
 [[package]]
 name = "tpl3k-core"

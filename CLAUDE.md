@@ -14,10 +14,9 @@ more templates, an alternative to Copier. Design, open decisions and roadmap:
   reviews and merges. One roadmap milestone per branch, tests green.
 - PRs are squash-merged with their title: PR titles use Conventional Commits
   (`feat: ...`, `fix: ...`); issue titles stay plain words.
-- Tooling and CI by brigade (`.brigade/`, `.github/workflows/`,
-  `.miserc.toml`: brigade-owned, changed by `mise run brigade:update` only).
-  The project's own tasks and tools go in `mise.toml`. Run `mise run lint`
-  and `mise run test` before finishing.
+- Tools and tasks in `mise.toml`: `mise run lint` (rustfmt, Clippy, typos)
+  and `mise run test` before finishing; CI (`.github/workflows/`) runs them
+  on every PR.
 - Releases: Releasaurus (`mise run release` on `main`) keeps a release PR
   open; merging it bumps `Cargo.toml`, writes `CHANGELOG.md` and tags `X.Y.Z`
   (no "v").
