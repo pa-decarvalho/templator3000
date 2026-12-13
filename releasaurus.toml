@@ -17,3 +17,9 @@ miscellaneous.skip = true
 path = "."
 tag_prefix = ""
 release_type = "rust"
+# The crates share the root's tag and changelog; named here so that their Cargo.lock entries
+# are bumped too (the root, a virtual workspace, has no entry there).
+sub_packages = [
+  { name = "tpl3k", path = "crates/tpl3k", release_type = "rust" },
+  { name = "tpl3k-core", path = "crates/tpl3k-core", release_type = "rust" },
+]
