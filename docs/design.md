@@ -160,8 +160,10 @@ The project is templator3000; its command, and the crate that holds it, is
 
 From the first release: binaries for Linux, macOS and Windows on the GitHub
 releases, installed with mise (`github:pa-decarvalho/templator3000`), and the
-`tpl3k` crate on crates.io (which also holds the name).
+`tpl3k` crate on crates.io (which also holds the name). The work is in #11.
 
+- crates.io refuses path-only dependencies: `tpl3k-core` is published
+  too, and `tpl3k` depends on it with a `version`.
 - Later, only when someone asks: a Homebrew tap, an aqua registry entry.
 - Not planned: PyPI, npm, Linux distribution packages.
 
