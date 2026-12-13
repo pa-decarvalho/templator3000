@@ -77,7 +77,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   | no longer rendered | deleted if local = base, else kept and no longer tracked |
 
 - The merge (`diffy`, the same output as `git merge-file`) works on LF line
-  endings and gives back the local file's (CRLF or LF). Overlapping changes
+  endings and gives back the local file's (CRLF if it has any, else LF). Overlapping changes
   are written between `<<<<<<< local` and `>>>>>>> template` markers. A
   binary file changed on both sides is kept; the template's version goes to
   `<file>.tpl3k-new`. Either way the conflict stays open in the lock, and

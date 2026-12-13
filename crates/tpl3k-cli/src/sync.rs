@@ -96,11 +96,20 @@ pub fn sync(
             local.insert(path, content);
         }
     }
-    let cache = cache_dir()?;
+    // The cache only gives bases: without it, files changed on both sides are conflicts.
+    let cache = cache_dir();
     let mut bases = BTreeMap::new();
     for base in old.files.values() {
-        if let Ok(content) = fs::read(cache.join(blob_name(&base.hash))) {
-            bases.insert(base.hash.clone(), content);
+        let Some(cache) = &cache else { break };
+        match fs::read(cache.join(blob_name(&base.hash))) {
+            Ok(content) => {
+                bases.insert(base.hash.clone(), content);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => eprintln!(
+                "warning: cannot read the base of {} from the cache: {e}",
+                base.source
+            ),
         }
     }
     let inputs = Inputs {
@@ -126,11 +135,13 @@ pub fn sync(
     }
     apply(&root, &plan)?;
     // The renderings are the bases of the next sync.
-    if let Some((_, tree, _, _)) = &rendered {
+    if let (Some((_, tree, _, _)), Some(cache)) = (&rendered, &cache) {
         for entry in tree.values() {
             let blob = cache.join(blob_name(&plan::hash(&entry.content)));
-            if !blob.exists() {
-                write_atomic(&blob, &entry.content, false)?;
+            if !blob.exists()
+                && let Err(e) = write_atomic(&blob, &entry.content, false)
+            {
+                eprintln!("warning: {e:?}");
             }
         }
     }
@@ -141,25 +152,25 @@ pub fn sync(
         write_atomic(&lock_path, lock_text.as_bytes(), false)?;
     }
     if plan.has_conflicts() {
-        println!("Conflicts written: fix the files, then run `tpl3k resolve <path>` (#8).");
+        println!("Conflicts written: fix the files (`tpl3k resolve` to close them: #8).");
     }
     Ok(plan.has_conflicts())
 }
 
 /// `TPL3K_CACHE_DIR`, else the user's cache folder (`~/.cache/tpl3k` on Linux).
-fn cache_dir() -> Result<PathBuf> {
+fn cache_dir() -> Option<PathBuf> {
     let dir = match std::env::var_os("TPL3K_CACHE_DIR") {
         Some(dir) => PathBuf::from(dir),
-        None => directories::ProjectDirs::from("", "", "tpl3k")
-            .ok_or_else(|| miette::miette!("no home folder for the cache: set TPL3K_CACHE_DIR"))?
+        None => directories::ProjectDirs::from("", "", "tpl3k")?
             .cache_dir()
             .to_path_buf(),
     };
-    Ok(dir.join("blobs"))
+    Some(dir.join("blobs"))
 }
 
 fn blob_name(hash: &str) -> &str {
-    hash.strip_prefix("sha256:").unwrap_or(hash)
+    hash.strip_prefix("sha256:")
+        .expect("checked by Lock::parse")
 }
 
 fn print(plan: &Plan) {
@@ -191,6 +202,11 @@ fn apply(root: &Path, plan: &Plan) -> Result<()> {
                 executable,
                 ..
             }
+            | Action::Merge {
+                path,
+                content,
+                executable,
+            }
             | Action::Conflict {
                 path,
                 content,
@@ -199,7 +215,6 @@ fn apply(root: &Path, plan: &Plan) -> Result<()> {
             } => {
                 write_atomic(&root.join(path), content, *executable)?;
             }
-            Action::Merge { path, content } => write_atomic(&root.join(path), content, false)?,
             Action::Delete { path } => {
                 let file = root.join(path);
                 fs::remove_file(&file)

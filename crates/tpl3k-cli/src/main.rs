@@ -128,7 +128,10 @@ fn run(cli: Cli) -> Result<bool> {
             if layer.is_some() {
                 bail!("sync --layer is not implemented yet (#10)");
             }
-            let restore = restore.map(|p| p.replace('\\', "/"));
+            let restore = restore.map(|p| {
+                let p = p.replace('\\', "/");
+                p.strip_prefix("./").map_or(p.clone(), str::to_owned)
+            });
             sync::sync(&cli.manifest, dry_run, no_input, restore.as_deref())
         }
         Command::Diff { .. } | Command::Status | Command::Resolve { .. } | Command::Check => {

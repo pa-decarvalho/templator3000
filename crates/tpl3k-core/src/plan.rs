@@ -44,6 +44,7 @@ pub enum Action {
     Merge {
         path: String,
         content: Vec<u8>,
+        executable: bool,
     },
     /// Changed on both sides and overlapping: `content` (with conflict markers, or the
     /// template's version of a binary file) is written to `path`.
@@ -91,6 +92,7 @@ pub fn plan(
 ) -> Result<Plan, Error> {
     let rules = compile(rules)?;
     let mut actions = Vec::new();
+    let mut restored = false;
     let mut files = BTreeMap::new();
     let empty = Tree::new();
     let tree = target.as_ref().map_or(&empty, |t| t.tree);
@@ -133,6 +135,7 @@ pub fn plan(
                 // Added locally and by the template: nothing in common.
                 (None, Some(_)) => merge(b""),
                 (Some(_), None) if inputs.restore == Some(path) => {
+                    restored = true;
                     actions.push(write(false));
                     Entry::new(&new)
                 }
@@ -166,7 +169,14 @@ pub fn plan(
                     Entry::new(&new)
                 }
                 // A missing base (cache cleared, another machine) merges as if empty.
-                (Some(b), Some(_)) => merge(inputs.bases.get(&b.hash).map_or(&[][..], |c| c)),
+                // An open conflict stays open, even if its markers merge cleanly.
+                (Some(b), Some(_)) => {
+                    let merged = merge(inputs.bases.get(&b.hash).map_or(&[][..], |c| c));
+                    Entry {
+                        conflict: merged.conflict || b.conflict,
+                        ..merged
+                    }
+                }
             };
             let Entry {
                 hash,
@@ -204,7 +214,11 @@ pub fn plan(
         if hash(content) == base.hash {
             actions.push(Action::Delete { path: path.clone() });
         } else {
-            let reason = "no longer generated but changed locally: kept, no longer tracked";
+            let reason = if base.conflict {
+                "no longer generated, conflict still open: kept, no longer tracked"
+            } else {
+                "no longer generated but changed locally: kept, no longer tracked"
+            };
             actions.push(Action::Skip {
                 path: path.clone(),
                 reason,
@@ -212,13 +226,10 @@ pub fn plan(
         }
     }
 
-    if let Some(path) = inputs.restore {
-        let restored = actions
-            .iter()
-            .any(|a| matches!(a, Action::Write { path: p, .. } if p == path));
-        if !restored {
-            return Err(Error::NothingToRestore(path.to_owned()));
-        }
+    if let Some(path) = inputs.restore
+        && !restored
+    {
+        return Err(Error::NothingToRestore(path.to_owned()));
     }
     let layers = target.map(|t| t.layer).into_iter().collect();
     Ok(Plan {
@@ -276,6 +287,7 @@ fn merge(path: &str, base: &[u8], local: &[u8], target: &FileEntry) -> (Action, 
             Action::Merge {
                 path: path.to_owned(),
                 content: restore(merged),
+                executable: target.executable,
             },
             false,
         ),
@@ -431,7 +443,7 @@ mod tests {
             for action in &p.actions {
                 match action {
                     Action::Write { path, content, .. }
-                    | Action::Merge { path, content }
+                    | Action::Merge { path, content, .. }
                     | Action::Conflict { path, content, .. } => {
                         self.files.insert(path.clone(), content.clone());
                     }
@@ -561,6 +573,17 @@ mod tests {
         assert_eq!(w.files["bin"], [0xff, 1], "the local binary is kept");
         assert_eq!(w.text("bin.tpl3k-new"), "y");
         assert!(w.lock.files["bin"].conflict && !w.lock.files["t"].conflict);
+
+        // An open conflict stays open when its markers merge cleanly with a new version.
+        w.set(
+            "t",
+            "<<<<<<< local\nA\n=======\na\n>>>>>>> template\nb\nc\nD\n",
+        );
+        w.lock.files.get_mut("t").unwrap().conflict = true;
+        let v2b = tree(&[("t", "a\nb\nc\nD2\n"), ("crlf", "A\nb\nc\n"), ("bin", "y")]);
+        assert_eq!(w.sync(&s, &v2b, &r), ["merge t"]);
+        assert!(w.lock.files["t"].conflict);
+        w.sync(&s, &v2, &r);
 
         // A missing base (another machine) merges as if empty: a conflict.
         w.bases.clear();

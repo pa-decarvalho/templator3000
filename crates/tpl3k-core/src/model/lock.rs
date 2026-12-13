@@ -71,9 +71,17 @@ impl Lock {
             ))));
         }
         let lock: Self = toml::from_str(text).map_err(Error::Lock)?;
-        // Its paths are joined to the project root: never outside it.
-        for path in lock.files.keys() {
+        // Its paths are joined to the project root, its hashes name files in the cache:
+        // never outside either.
+        for (path, file) in &lock.files {
             crate::render::check_path(path)?;
+            let hex = file.hash.strip_prefix("sha256:").unwrap_or_default();
+            if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(Error::Lock(serde::de::Error::custom(format!(
+                    "{path}: hash {:?} is not sha256:<64 hex digits>",
+                    file.hash
+                ))));
+            }
         }
         Ok(lock)
     }
@@ -90,11 +98,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn checks_version_and_paths() {
+    fn checks_version_paths_and_hashes() {
         let newer = "version = 2\n[files.x]\nmerged = true\n";
         let err = Lock::parse(newer).unwrap_err().to_string();
         assert!(err.contains("version 2 is not supported"), "{err}");
-        let file = "owners = [\"t\"]\nstrategy = \"merge\"\nsource = \"x\"\nhash = \"h\"\n";
+        let file =
+            &"owners = [\"t\"]\nstrategy = \"merge\"\nsource = \"x\"\nhash = \"sha256:{}\"\n"
+                .replace("{}", &"0".repeat(64));
         for path in ["../x", "/etc/x", "a/../../x"] {
             let lock = format!("version = 1\n[files.{path:?}]\n{file}");
             assert!(
@@ -104,5 +114,7 @@ mod tests {
         }
         let ok = format!("version = 1\n[files.\"a/b\"]\n{file}");
         assert!(Lock::parse(&ok).is_ok());
+        let bad = ok.replace(&"0".repeat(64), "../../x");
+        assert!(matches!(Lock::parse(&bad), Err(Error::Lock(_))));
     }
 }

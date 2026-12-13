@@ -94,7 +94,7 @@ fn sync_writes_once_then_keeps_local_changes() {
     );
 
     // --restore brings it back; a file that is there cannot be restored.
-    let out = tpl3k(d, &["sync", "--restore", ".gitlab-ci.yml"]);
+    let out = tpl3k(d, &["sync", "--restore", "./.gitlab-ci.yml"]);
     assert!(out.contains("write     .gitlab-ci.yml"), "{out}");
     assert!(!read(d, "tpl3k.lock").contains("deleted = true"));
     tpl3k_code(d, &["sync", "--restore", ".gitlab-ci.yml"], 1);
