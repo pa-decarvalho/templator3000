@@ -1,0 +1,13 @@
+[package]
+name = "tpl3k-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "tpl3k"
+path = "src/main.rs"
+
+[dependencies]
+tpl3k-core = { path = "../tpl3k-core" }
