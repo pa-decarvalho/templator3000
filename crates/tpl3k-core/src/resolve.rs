@@ -84,6 +84,18 @@ pub fn still_locked(layer: &Layer, locked: &LockLayer) -> bool {
     }
 }
 
+/// The `version` that `upgrade --latest` writes for `tag`: that version only if the old
+/// `version` was one, else a caret range from it.
+pub fn bump(constraint: Option<&str>, tag: &str) -> String {
+    let bare = |s: &str| s.strip_prefix('v').unwrap_or(s).to_owned();
+    let exact = constraint.is_some_and(|c| semver::Version::parse(&bare(c)).is_ok());
+    if exact {
+        bare(tag)
+    } else {
+        format!("^{}", bare(tag))
+    }
+}
+
 fn version_error(src: &str, reason: &str) -> Error {
     Error::LayerVersion {
         src: src.to_owned(),
@@ -289,6 +301,13 @@ default = ["a"]
             Wanted::Branch("main")
         );
         assert!(wanted(&layer("branch = \"main\"\nrev = \"abc\"")).is_err());
+    }
+
+    #[test]
+    fn bumps_versions() {
+        assert_eq!(bump(Some("^1.2"), "v2.0.0"), "^2.0.0");
+        assert_eq!(bump(None, "2.0.0"), "^2.0.0");
+        assert_eq!(bump(Some("1.4.0"), "v2.0.0"), "2.0.0");
     }
 
     #[test]

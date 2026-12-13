@@ -19,6 +19,8 @@ pub struct Git {
     pub offline: bool,
     /// Print each `git` command.
     pub verbose: bool,
+    /// `upgrade`: resolve again what the manifest asks for, past the lock's commit.
+    pub upgrade: bool,
 }
 
 pub fn is_git(src: &str) -> bool {
@@ -89,13 +91,11 @@ impl Repo {
         self.dir.exists() && self.git(&["cat-file", "-e", &rev]).is_ok()
     }
 
-    /// The tag (or branch) and commit the layer asks for, from what was fetched.
+    /// The tag (or branch, or rev) and commit the layer asks for, from what was fetched.
     pub fn resolve(&self, layer: &Layer) -> Result<(Option<String>, String)> {
         let (version, rev) = match resolve::wanted(layer)? {
             Wanted::Tag(constraint) => {
-                let tags = String::from_utf8_lossy(&self.git(&["tag", "--list"])?).into_owned();
-                let tags: Vec<String> = tags.lines().map(String::from).collect();
-                match resolve::pick_tag(&layer.src, constraint, &tags)? {
+                match resolve::pick_tag(&layer.src, constraint, &self.tags()?)? {
                     Some(tag) => (Some(tag.clone()), format!("refs/tags/{tag}")),
                     None => (None, "refs/tpl3k/HEAD".to_owned()),
                 }
@@ -103,11 +103,27 @@ impl Repo {
             Wanted::Branch(b) => (Some(b.to_owned()), format!("refs/heads/{b}")),
             Wanted::Rev(r) => (Some(r.to_owned()), r.to_owned()),
         };
-        let rev = format!("{rev}^{{commit}}");
+        Ok((version, self.commit(&rev)?))
+    }
+
+    pub fn tags(&self) -> Result<Vec<String>> {
+        let tags = self.git(&["tag", "--list"])?;
+        Ok(String::from_utf8_lossy(&tags)
+            .lines()
+            .map(String::from)
+            .collect())
+    }
+
+    pub fn commit(&self, rev: &str) -> Result<String> {
         let commit = self
-            .git(&["rev-parse", "--verify", "--quiet", &rev])
-            .wrap_err_with(|| format!("{}: {} not found", self.shown, &rev[..rev.len() - 9]))?;
-        Ok((version, String::from_utf8_lossy(&commit).trim().to_owned()))
+            .git(&[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{rev}^{{commit}}"),
+            ])
+            .wrap_err_with(|| format!("{}: {rev} not found", self.shown))?;
+        Ok(String::from_utf8_lossy(&commit).trim().to_owned())
     }
 
     /// `template.toml` and `files/` at `commit`; the executable bit is Git's mode `100755`.

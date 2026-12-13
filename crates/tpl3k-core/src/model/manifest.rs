@@ -112,22 +112,30 @@ impl ManifestFile {
         &self.manifest
     }
 
+    /// Sets the layer's `version`, as `tpl3k upgrade --latest` does.
+    pub fn set_version(&mut self, index: usize, version: &str) {
+        let (layer, _) = self.layer_mut(index);
+        match layer
+            .get_mut("version")
+            .and_then(toml_edit::Item::as_value_mut)
+        {
+            // Its comment and spacing stay.
+            Some(old) => {
+                let decor = old.decor().clone();
+                *old = version.into();
+                *old.decor_mut() = decor;
+            }
+            None => {
+                layer.insert("version", toml_edit::value(version));
+            }
+        }
+        self.manifest.layers[index].version = Some(version.to_owned());
+    }
+
     /// Records an answer in `[layers.answers]` of the layer at `index`, the rest untouched.
     pub fn set_answer(&mut self, index: usize, key: &str, value: &toml::Value) {
-        use toml_edit::{Item, TableLike};
-        // `[[layers]]`, or an inline `layers = [{ ... }]` whose answers must stay inline.
-        let (layer, inline): (&mut dyn TableLike, bool) = match &mut self.doc["layers"] {
-            Item::ArrayOfTables(layers) => {
-                (layers.get_mut(index).expect("the layer exists"), false)
-            }
-            Item::Value(toml_edit::Value::Array(layers)) => {
-                let layer = layers
-                    .get_mut(index)
-                    .and_then(toml_edit::Value::as_inline_table_mut);
-                (layer.expect("the layer exists"), true)
-            }
-            _ => unreachable!("parsed as a list of layers"),
-        };
+        use toml_edit::Item;
+        let (layer, inline) = self.layer_mut(index);
         if layer.get("answers").is_none() {
             let empty = match inline {
                 true => toml_edit::value(toml_edit::InlineTable::new()),
@@ -143,6 +151,24 @@ impl ManifestFile {
         self.manifest.layers[index]
             .answers
             .insert(key.to_owned(), value.clone());
+    }
+
+    /// The layer's table: `[[layers]]`, or an inline `layers = [{ ... }]` (`true`), whose
+    /// new keys must stay inline.
+    fn layer_mut(&mut self, index: usize) -> (&mut dyn toml_edit::TableLike, bool) {
+        use toml_edit::Item;
+        match &mut self.doc["layers"] {
+            Item::ArrayOfTables(layers) => {
+                (layers.get_mut(index).expect("the layer exists"), false)
+            }
+            Item::Value(toml_edit::Value::Array(layers)) => {
+                let layer = layers
+                    .get_mut(index)
+                    .and_then(toml_edit::Value::as_inline_table_mut);
+                (layer.expect("the layer exists"), true)
+            }
+            _ => unreachable!("parsed as a list of layers"),
+        }
     }
 }
 
@@ -236,6 +262,20 @@ strategy = "ignore"
             file.manifest().layers[1].answers["use_click"].as_bool(),
             Some(false)
         );
+    }
+
+    #[test]
+    fn set_version_keeps_the_comment() {
+        let mut file = ManifestFile::parse(EXAMPLE).unwrap();
+        file.set_version(0, "^3.0.0");
+        file.set_version(2, "1.0.0");
+        let text = file.to_string();
+        assert!(
+            text.contains("version = \"^3.0.0\"          # semver range"),
+            "{text}"
+        );
+        let again = ManifestFile::parse(&text).unwrap();
+        assert_eq!(again.manifest().layers[2].version.as_deref(), Some("1.0.0"));
     }
 
     #[test]
