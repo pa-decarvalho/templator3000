@@ -1,9 +1,11 @@
 [package]
 name = "tpl3k-core"
 version.workspace = true
+description = "The core of tpl3k: renders templates and plans the updates, without I/O."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+readme.workspace = true
 
 [dependencies]
 diffy = "0.5.2"
