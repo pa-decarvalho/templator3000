@@ -194,7 +194,8 @@ pub fn plan(
             } = recorded;
             // A change of the bit alone is a change too; the local bit is not tracked.
             let bit_changed = base.is_some_and(|b| b.executable != entry.executable);
-            if bit_changed && !deleted && local.is_some() {
+            let create_only = strategy == Strategy::CreateOnly;
+            if bit_changed && !deleted && local.is_some() && !create_only {
                 actions.push(Action::Chmod {
                     path: path.clone(),
                     executable: entry.executable,
@@ -723,6 +724,12 @@ mod tests {
         ]);
         assert_eq!(w.sync(&s, &v2, &r), ["overwrite o"]);
         assert_eq!(w.text("o"), "2\n");
+        let mut v3 = v2.clone();
+        v3.get_mut("k").unwrap().executable = true;
+        assert!(
+            w.sync(&s, &v3, &r).is_empty(),
+            "create-only: no chmod either"
+        );
         assert_eq!(w.text("k"), "local\n", "create-only: never updated");
     }
 

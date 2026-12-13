@@ -45,13 +45,9 @@ pub fn diff(manifest: &Path, git: Git, path: Option<&str>) -> Result<()> {
                 path: p,
                 executable,
             } => {
+                // Not a patch line: the local bit is not tracked, so there is no old mode.
                 if path.is_none_or(|wanted| wanted == p) {
-                    let (old, new) = if *executable {
-                        ("100644", "100755")
-                    } else {
-                        ("100755", "100644")
-                    };
-                    println!("--- a/{p}\n+++ b/{p}\nold mode {old}\nnew mode {new}");
+                    println!("chmod {p} ({}x)", if *executable { "+" } else { "-" });
                 }
                 continue;
             }
@@ -103,6 +99,8 @@ pub fn check(manifest: &Path, git: Git, format: Format) -> Result<bool> {
         .iter()
         .filter_map(written_path)
         .collect();
+    // A write and a chmod of one file follow each other.
+    drift.dedup();
     if prepared.lock_changes() {
         drift.push("tpl3k.lock");
     }

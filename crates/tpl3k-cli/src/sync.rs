@@ -409,11 +409,16 @@ fn keep_mode(perms: fs::Permissions, _: bool) -> fs::Permissions {
     perms
 }
 
-/// The executable bits on where readable, or all off.
+/// The executable bits on where readable, or all off. A symlink is left alone: its target
+/// may be outside the project.
 #[cfg(unix)]
 fn set_executable(path: &Path, executable: bool) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    let mode = fs::metadata(path)?.permissions().mode();
+    let meta = fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() {
+        return Ok(());
+    }
+    let mode = meta.permissions().mode();
     let mode = if executable {
         mode | (mode & 0o444) >> 2
     } else {
