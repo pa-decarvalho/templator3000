@@ -128,7 +128,7 @@ fn render_str(env: &Environment, text: &str, ctx: &toml::Table, at: &str) -> Res
 }
 
 /// A rendered path stays inside the project: relative, `/` separated, no `.` or `..`.
-fn check_path(path: &str) -> Result<(), Error> {
+pub(crate) fn check_path(path: &str) -> Result<(), Error> {
     let bad = path.starts_with('/')
         || path.contains(['\\', ':'])
         || path.split('/').any(|s| matches!(s, "" | "." | ".."));

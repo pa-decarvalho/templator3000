@@ -1,10 +1,11 @@
 //! The project manifest, `tpl3k.toml`: written by the human, edited by the tool with
 //! `toml_edit` so that comments and order are kept (docs/design.md, #4).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::fmt;
 
-use serde::Deserialize;
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
 use toml_edit::DocumentMut;
 
 use crate::Error;
@@ -16,8 +17,9 @@ pub struct Manifest {
     pub vars: toml::Table,
     #[serde(default)]
     pub layers: Vec<Layer>,
+    /// Keyed by glob on the generated paths, in order: the last match wins.
     #[serde(default)]
-    pub files: BTreeMap<String, FileRule>,
+    pub files: IndexMap<String, FileRule>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -56,9 +58,10 @@ pub struct FileRule {
     pub owner: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Strategy {
+    #[default]
     Merge,
     Overwrite,
     CreateOnly,
@@ -107,6 +110,39 @@ impl ManifestFile {
 
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    /// Records an answer in `[layers.answers]` of the layer at `index`, the rest untouched.
+    pub fn set_answer(&mut self, index: usize, key: &str, value: &toml::Value) {
+        use toml_edit::{Item, TableLike};
+        // `[[layers]]`, or an inline `layers = [{ ... }]` whose answers must stay inline.
+        let (layer, inline): (&mut dyn TableLike, bool) = match &mut self.doc["layers"] {
+            Item::ArrayOfTables(layers) => {
+                (layers.get_mut(index).expect("the layer exists"), false)
+            }
+            Item::Value(toml_edit::Value::Array(layers)) => {
+                let layer = layers
+                    .get_mut(index)
+                    .and_then(toml_edit::Value::as_inline_table_mut);
+                (layer.expect("the layer exists"), true)
+            }
+            _ => unreachable!("parsed as a list of layers"),
+        };
+        if layer.get("answers").is_none() {
+            let empty = match inline {
+                true => toml_edit::value(toml_edit::InlineTable::new()),
+                false => toml_edit::table(),
+            };
+            layer.insert("answers", empty);
+        }
+        let answers = layer.get_mut("answers").and_then(Item::as_table_like_mut);
+        let edited: toml_edit::Value = value.to_string().parse().expect("a TOML value");
+        answers
+            .expect("answers is a table")
+            .insert(key, toml_edit::value(edited));
+        self.manifest.layers[index]
+            .answers
+            .insert(key.to_owned(), value.clone());
     }
 }
 
@@ -178,6 +214,49 @@ strategy = "ignore"
         assert!(matches!(ManifestFile::parse(typo), Err(Error::Manifest(_))));
         let strategy = "[files.\"a\"]\nstrategy = \"replace\"\n";
         assert!(ManifestFile::parse(strategy).is_err());
+    }
+
+    #[test]
+    fn set_answer_keeps_the_rest() {
+        let mut file = ManifestFile::parse(EXAMPLE).unwrap();
+        file.set_answer(0, "project_name", &toml::Value::from("x"));
+        file.set_answer(1, "use_click", &toml::Value::from(false));
+        let text = file.to_string();
+        assert!(text.contains("version = \"^2.1\"          # semver range"));
+        let again = ManifestFile::parse(&text).unwrap();
+        assert_eq!(
+            again.manifest().layers[0].answers["project_name"].as_str(),
+            Some("x")
+        );
+        assert_eq!(
+            again.manifest().layers[1].answers["use_click"].as_bool(),
+            Some(false)
+        );
+        assert_eq!(
+            file.manifest().layers[1].answers["use_click"].as_bool(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn set_answer_in_inline_layers() {
+        let text = "layers = [{ src = \"a\" }, { src = \"b\", answers = { x = 1 } }]\n";
+        let mut file = ManifestFile::parse(text).unwrap();
+        file.set_answer(0, "y", &toml::Value::from(2));
+        file.set_answer(1, "z", &toml::Value::from(3));
+        let again = ManifestFile::parse(&file.to_string()).unwrap();
+        assert_eq!(
+            again.manifest().layers[0].answers["y"].as_integer(),
+            Some(2)
+        );
+        assert_eq!(
+            again.manifest().layers[1].answers["x"].as_integer(),
+            Some(1)
+        );
+        assert_eq!(
+            again.manifest().layers[1].answers["z"].as_integer(),
+            Some(3)
+        );
     }
 
     #[test]

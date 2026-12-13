@@ -73,4 +73,19 @@ pub enum Error {
         first: String,
         second: String,
     },
+
+    #[error("invalid tpl3k.lock: {0}")]
+    #[diagnostic(
+        code(tpl3k::lock::invalid),
+        help("tpl3k.lock is written by tpl3k: restore it from git rather than edit it")
+    )]
+    Lock(#[source] toml::de::Error),
+
+    #[error("invalid glob {glob:?} in [files]: {source}")]
+    #[diagnostic(code(tpl3k::manifest::glob))]
+    Glob {
+        glob: String,
+        #[source]
+        source: globset::Error,
+    },
 }

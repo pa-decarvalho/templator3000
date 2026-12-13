@@ -1,3 +1,4 @@
+mod sync;
 mod template;
 
 use std::path::{Path, PathBuf};
@@ -37,7 +38,7 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Create tpl3k.toml, ask the missing answers, then sync
+    /// Create tpl3k.toml; with a template, ask the missing answers, then sync
     Init {
         /// Template to use as the first layer
         src: Option<String>,
@@ -100,10 +101,31 @@ fn main() -> Result<()> {
             if adopt {
                 bail!("init --adopt is not implemented yet (#11)");
             }
-            init(&cli.manifest, src.as_deref())
+            let src = src.map(|s| relative_to_manifest(&cli.manifest, s));
+            init(&cli.manifest, src.as_deref())?;
+            if src.is_some() {
+                sync::sync(&cli.manifest, false, false).map_err(|e| {
+                    let path = cli.manifest.display();
+                    e.wrap_err(format!("{path} was created: fix it, then run `tpl3k sync`"))
+                })?;
+            }
+            Ok(())
         }
         Command::Render { src, dest } => render(&src, &dest),
-        Command::Sync { .. } => todo_in(7),
+        Command::Sync {
+            dry_run,
+            no_input,
+            layer,
+            restore,
+        } => {
+            if layer.is_some() {
+                bail!("sync --layer is not implemented yet (#10)");
+            }
+            if restore.is_some() {
+                bail!("sync --restore is not implemented yet (#8)");
+            }
+            sync::sync(&cli.manifest, dry_run, no_input)
+        }
         Command::Diff { .. } | Command::Status | Command::Resolve { .. } | Command::Check => {
             todo_in(8)
         }
@@ -131,6 +153,28 @@ fn init(path: &Path, src: Option<&str>) -> Result<()> {
         .wrap_err_with(|| format!("cannot create {}", path.display()))?;
     println!("Created {}", path.display());
     Ok(())
+}
+
+/// A local `src` is given from the current folder, but the manifest stores it from its own
+/// folder, where `sync` reads it.
+fn relative_to_manifest(manifest: &Path, src: String) -> String {
+    let dir = manifest.parent().filter(|d| !d.as_os_str().is_empty());
+    let local = !(src.starts_with("git+") || src.contains("://")) && Path::new(&src).is_relative();
+    let (Some(dir), true) = (dir, local) else {
+        return src;
+    };
+    let (Ok(target), Ok(base)) = (Path::new(&src).canonicalize(), dir.canonicalize()) else {
+        return src; // sync reports the missing folder
+    };
+    let common = target
+        .components()
+        .zip(base.components())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let mut rel = PathBuf::new();
+    base.components().skip(common).for_each(|_| rel.push(".."));
+    target.components().skip(common).for_each(|c| rel.push(c));
+    rel.to_string_lossy().replace('\\', "/")
 }
 
 fn todo_in(issue: u32) -> Result<()> {

@@ -8,13 +8,12 @@ fn init_writes_a_valid_manifest_once() {
         cmd.current_dir(dir.path());
         cmd
     };
-    tpl3k()
-        .args(["init", "../templates/base"])
-        .assert()
-        .success();
+    // Without a template: the manifest only (with one, init syncs: tests/sync.rs).
+    tpl3k().arg("init").assert().success();
     let text = std::fs::read_to_string(dir.path().join("tpl3k.toml")).unwrap();
     let manifest = tpl3k_core::model::ManifestFile::parse(&text).unwrap();
-    assert_eq!(manifest.manifest().layers[0].name(), "base");
+    assert!(manifest.manifest().layers.is_empty());
+    assert!(!dir.path().join("tpl3k.lock").exists());
     assert_eq!(manifest.to_string(), text);
 
     // A second init leaves the manifest alone.
