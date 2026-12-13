@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Tags and publishes a merged release PR, then opens or updates the next one"
+# This order: release-pr fails while a merged release PR is not tagged. Needs RELEASAURUS_FORGE,
+# RELEASAURUS_REPO and RELEASAURUS_GITHUB_TOKEN (.github/workflows/release.yml sets them).
+set -euo pipefail
+releasaurus release
+releasaurus release-pr
