@@ -8,6 +8,7 @@ min_version = "2026.11.0"
 rust = { version = "1.100.0", components = "rustfmt,clippy" }
 typos = "latest"
 "aqua:robgonnella/releasaurus" = "1.4.1"
+maturin = "1.16.0"
 
 [tasks.lint]
 description = "Static checks (CI, on pull requests)"

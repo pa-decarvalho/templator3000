@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Uploads wheels/ (maturin:build's) to PyPI; in GitHub Actions through trusted publishing"
+set -euo pipefail
+maturin upload --non-interactive --skip-existing wheels/*.whl

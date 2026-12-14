@@ -200,6 +200,9 @@ The work is in #11.
 - PyPI as uv and ruff: maturin with `bindings = "bin"` wraps the binary in
   one wheel per platform, no Python code. Copier's users already have pip,
   pipx or uv: `uvx tpl3k` runs it with nothing else to install.
+  `mise run maturin:build` makes them next to the archives (a musl wheel is
+  tagged manylinux and musllinux: the static binary runs on both), and
+  `maturin:publish` uploads them through PyPI's trusted publishing, no token.
 - Later, only when someone asks (#31): a Homebrew tap, an aqua registry
   entry, install scripts, npm, winget, scoop, conda-forge, Docker.
 

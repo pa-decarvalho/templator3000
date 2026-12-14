@@ -32,6 +32,7 @@ Early days: one template per project for now (several layers: [#10](https://gith
 | --- | --- |
 | [mise](https://mise.jdx.dev) | `mise use -g github:pa-decarvalho/tpl3k` |
 | Cargo | `cargo install tpl3k` |
+| Python ([uv](https://docs.astral.sh/uv/), pipx, pip) | `uvx tpl3k`, or `pipx install tpl3k` |
 | A binary | download it from the [releases](https://github.com/pa-decarvalho/tpl3k/releases) (Linux, macOS, Windows) |
 
 ## Quick start
