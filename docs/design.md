@@ -270,6 +270,10 @@ manifest:
 owner = "python"   # only this layer writes it; the others' rendering is dropped
 ```
 
+- An `owner` naming a layer that does not exist, or that does not render the
+  path, is an error. On a glob, it settles only the matched paths that
+  several layers render. On an `append` or `deep-merge` file, it gives the
+  file to that layer alone instead of sharing it.
 - The project decides, not a template: a template does not know which
   others it will be combined with.
 - The lock's `owners` holds that layer; for an `append` or `deep-merge`
@@ -285,15 +289,19 @@ owner = "python"   # only this layer writes it; the others' rendering is dropped
 `append` writes each layer's block between `# >>> tpl3k:<layer> (managed, do
 not edit inside)` and `# <<< tpl3k:<layer>`: the files it is meant for
 (`.gitignore`, `.dockerignore`, `.env`; a `.gitlab-ci.yml` whose last key
-is `include:`, each block a list of entries) all take `#`. A `comment = "//"` key on the file comes when a template needs it.
+is `include:`, each block a list of entries) all take `#`. Nothing is lost silently: a broken or missing marker is a
+conflict to resolve, and the block of a layer removed or renamed is
+deleted when unchanged, else kept and reported, as a file is. A `comment = "//"` key on the file comes when a template needs it.
 Rejected for now: a comment syntax chosen by extension (a table to keep up,
 surprising for an unknown one).
 
 ### deep-merge: lists per file, formatting of the first layer (#69)
 
 - Lists: the template picks per file, `[files."pyproject.toml"] strategy =
-  "deep-merge", lists = "union"` (`replace`, `append` or `union`), default
-  `replace`; the project can override it in its `[files]`.
+  "deep-merge", lists = "union"` (`replace`, `extend` or `union`), default
+  `replace`; the project can override it in its `[files]`. Layers giving
+  one file different modes are an error, unless the project sets one.
+  `extend`, not `append`: one word, one meaning, `append` being a strategy.
 - Tables merged recursively; for one scalar, the last layer's value wins.
 - A layer's rendering that does not parse: an error before any write,
   naming the layer and the path.
