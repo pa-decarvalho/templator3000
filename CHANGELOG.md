@@ -1,3 +1,9 @@
+# [0.5.0](https://github.com/pa-decarvalho/tpl3k/compare/0.4.0...0.5.0) - 2026-12-14
+
+### 🚀 Features
+
+- a documentation site with Zensical, deployed to GitHub Pages on each release (#62) [_(54d91a60)_](https://github.com/pa-decarvalho/tpl3k/commit/54d91a603a7aa7cd817a3f7370cfb0387649c387)
+
 # [0.4.0](https://github.com/pa-decarvalho/tpl3k/compare/0.3.1...0.4.0) - 2026-12-14
 
 ### 🚀 Features
