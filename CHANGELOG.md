@@ -1,3 +1,13 @@
+# [0.3.0](https://github.com/pa-decarvalho/tpl3k/compare/0.2.0...0.3.0) - 2026-12-14
+
+### 🚀 Features
+
+- Python wheels of tpl3k on PyPI, through trusted publishing (#49) [_(90ed8dd8)_](https://github.com/pa-decarvalho/tpl3k/commit/90ed8dd8cecba4c4058b330b6535b5bca54c92e3)
+
+### 🐛 Bug Fixes
+
+- Releasaurus names the root package, no longer the repository's name (#53) [_(0926d5d8)_](https://github.com/pa-decarvalho/tpl3k/commit/0926d5d8886097e6a3822c73328bf7d2b2aeff3e)
+
 # [0.2.0](https://github.com/pa-decarvalho/templator3000/compare/0.1.1...0.2.0) - 2026-12-13
 
 ### 🚀 Features
