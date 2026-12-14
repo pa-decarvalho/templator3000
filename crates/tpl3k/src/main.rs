@@ -50,17 +50,19 @@ enum Command {
         #[arg(long)]
         adopt: bool,
     },
-    /// Add a layer and record its answers
+    /// Add a layer, ask its missing answers, then sync
     Add {
         src: String,
+        /// A tag or a semver range ("^2.1"); a Git release gets "^X.Y.Z" by default
         #[arg(long)]
         version: Option<String>,
+        /// Its name, by default the last part of src
         #[arg(long)]
         name: Option<String>,
     },
-    /// Remove a layer: at the next sync, its unchanged files are deleted
+    /// Remove a layer, then sync: its unchanged files are deleted, the changed ones kept
     Remove { name: String },
-    /// Change an answer: <layer>.<key>=<value> or vars.<key>=<value>
+    /// Change an answer, then sync: <layer>.<key>=<value> or vars.<key>=<value>
     Set { assignment: String },
     /// Bring the project in line with the manifest
     Sync {
@@ -132,7 +134,9 @@ fn run(cli: Cli) -> Result<u8> {
                 e.wrap_err(format!("{path} was created: fix it, then run `tpl3k sync`"))
             })?;
             // The project is generated: a manifest left without `version` is only a warning.
-            if let Err(e) = pin_major(manifest) {
+            let pinned = read_manifest(manifest)
+                .and_then(|m| pin_major(manifest, m.manifest().layers[0].name()));
+            if let Err(e) = pinned {
                 eprintln!("warning: {e:?}");
             }
             Ok(conflicts(written))
@@ -164,7 +168,51 @@ fn run(cli: Cli) -> Result<u8> {
             };
             upgrade::upgrade(manifest, git, name.as_deref(), latest).map(conflicts)
         }
-        Command::Add { .. } | Command::Remove { .. } | Command::Set { .. } => todo_in(10),
+        Command::Add { src, version, name } => {
+            let src = relative_to_root(&cli.project, src);
+            let mut added = String::new();
+            let written = edit_then_sync(manifest, git, |m| {
+                m.add_layer(&src, name.as_deref(), version.as_deref())?;
+                added = m.manifest().layers.last().expect("added").name().to_owned();
+                Ok(())
+            })?;
+            if version.is_none()
+                && let Err(e) = pin_major(manifest, &added)
+            {
+                eprintln!("warning: {e:?}");
+            }
+            Ok(conflicts(written))
+        }
+        Command::Remove { name } => edit_then_sync(manifest, git, |m| {
+            let index = layer_index(m, &name)?;
+            m.remove_layer(index);
+            Ok(())
+        })
+        .map(conflicts),
+        Command::Set { assignment } => {
+            let (target, value) = assignment
+                .split_once('=')
+                .ok_or_else(|| miette!("expected <layer>.<key>=<value> or vars.<key>=<value>"))?;
+            let value = parse_value(value);
+            edit_then_sync(manifest, git, |m| {
+                // A layer's name may hold dots: the layers are matched first, then `vars.`.
+                let layer = m.manifest().layers.iter().enumerate().find_map(|(i, l)| {
+                    let key = target.strip_prefix(l.name())?.strip_prefix('.')?;
+                    Some((i, key))
+                });
+                match (layer, target.strip_prefix("vars.")) {
+                    (Some((index, key)), _) => m.set_answer(index, key, &value),
+                    (None, Some(key)) => m.set_var(key, &value),
+                    (None, None) => {
+                        return Err(miette!(
+                            "no layer for {target:?}: <layer>.<key> or vars.<key>"
+                        ));
+                    }
+                }
+                Ok(())
+            })
+            .map(conflicts)
+        }
     }
 }
 
@@ -178,15 +226,75 @@ fn render(src: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// After `init` from a Git template resolved to a release: `version = "^X.Y.Z"`, so that
-/// `upgrade` keeps compatible versions (the same major, the same minor for 0.x), as
+/// Edits the manifest, writes it, then syncs. A sync that fails before writing anything puts
+/// the manifest back; once files are written, the edited manifest stays, so that
+/// `tpl3k sync` can finish. Returns whether conflicts were written.
+fn edit_then_sync(
+    manifest_path: &Path,
+    git: git::Git,
+    edit: impl FnOnce(&mut ManifestFile) -> Result<()>,
+) -> Result<bool> {
+    let before = std::fs::read_to_string(manifest_path)
+        .into_diagnostic()
+        .wrap_err_with(|| format!("cannot read {}", manifest_path.display()))?;
+    let mut manifest = ManifestFile::parse(&before)?;
+    edit(&mut manifest)?;
+    sync::write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
+    match sync::prepare(manifest_path, git, false, None, None) {
+        Ok(prepared) => sync::apply_prepared(manifest_path, prepared, false),
+        Err(e) => {
+            if let Err(restore) = sync::write_atomic(manifest_path, before.as_bytes(), false) {
+                eprintln!("warning: {restore:?}");
+            }
+            Err(e)
+        }
+    }
+}
+
+fn read_manifest(path: &Path) -> Result<ManifestFile> {
+    let text = std::fs::read_to_string(path)
+        .into_diagnostic()
+        .wrap_err_with(|| format!("cannot read {}", path.display()))?;
+    Ok(ManifestFile::parse(&text)?)
+}
+
+fn layer_index(manifest: &ManifestFile, name: &str) -> Result<usize> {
+    let layers = &manifest.manifest().layers;
+    layers
+        .iter()
+        .position(|l| l.name() == name)
+        .ok_or_else(|| miette!("no layer named {name:?} in the manifest"))
+}
+
+/// `<value>` as TOML (`true`, `3`, `["a"]`, `"x"`), else as text. A float or a date stays
+/// text: no question takes one, and `3.13` is a choice's text.
+fn parse_value(text: &str) -> toml::Value {
+    let parsed = format!("v = {text}")
+        .parse::<toml::Table>()
+        .ok()
+        .and_then(|mut t| t.remove("v"));
+    match parsed {
+        Some(toml::Value::Float(_) | toml::Value::Datetime(_)) | None => text.into(),
+        Some(value) => value,
+    }
+}
+
+/// After `init` or `add` from a Git template resolved to a release: `version = "^X.Y.Z"`, so
+/// that `upgrade` keeps compatible versions (the same major, the same minor for 0.x), as
 /// `cargo add` does.
-fn pin_major(manifest_path: &Path) -> Result<()> {
-    let text = std::fs::read_to_string(manifest_path).into_diagnostic()?;
-    let mut manifest = ManifestFile::parse(&text)?;
+fn pin_major(manifest_path: &Path, name: &str) -> Result<()> {
+    let mut manifest = read_manifest(manifest_path)?;
     let (_, lock) = sync::read_lock(&sync::root(manifest_path))?;
-    let (Some(layer), Some(locked)) = (manifest.manifest().layers.first(), lock.layers.first())
+    let Some(index) = manifest
+        .manifest()
+        .layers
+        .iter()
+        .position(|l| l.name() == name)
     else {
+        return Ok(());
+    };
+    let layer = &manifest.manifest().layers[index];
+    let Some(locked) = lock.layers.iter().find(|l| l.name == name) else {
         return Ok(());
     };
     let Some(tag) = &locked.resolved_version else {
@@ -197,7 +305,7 @@ fn pin_major(manifest_path: &Path) -> Result<()> {
         && git::is_git(&layer.src)
         && free
     {
-        manifest.set_version(0, &version);
+        manifest.set_version(index, &version);
         sync::write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
         println!("version = {version:?} in {}", manifest_path.display());
     }
@@ -242,8 +350,4 @@ fn relative_to_root(root: &Path, src: String) -> String {
 fn project_path(path: &str) -> String {
     let path = path.replace('\\', "/");
     path.strip_prefix("./").map_or(path.clone(), str::to_owned)
-}
-
-fn todo_in(issue: u32) -> Result<u8> {
-    Err(miette!("not implemented yet (#{issue})"))
 }

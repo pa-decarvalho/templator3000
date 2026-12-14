@@ -282,7 +282,13 @@ pub fn sync(
     restore: Option<&str>,
     only: Option<&str>,
 ) -> Result<bool> {
-    let mut prepared = prepare(manifest_path, git, no_input, restore, only)?;
+    let prepared = prepare(manifest_path, git, no_input, restore, only)?;
+    apply_prepared(manifest_path, prepared, dry_run)
+}
+
+/// Prints the plan and, unless `dry_run`, applies it: the answers asked, the files, the cache
+/// and the lock. Returns whether conflicts were written.
+pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: bool) -> Result<bool> {
     print(&prepared.plan);
     if dry_run {
         println!("Dry run: nothing written.");
