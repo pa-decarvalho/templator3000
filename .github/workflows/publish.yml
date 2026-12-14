@@ -86,10 +86,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MISE_TASK_RUN_AUTO_INSTALL: false # nothing to install
 
+  # After github: no crate on crates.io (permanent) for a release without its binaries.
   cargo:
     if: github.event_name != 'pull_request'
-    needs: build
+    needs: [build, github]
     runs-on: ubuntu-latest
+    # Required by the crates' trusted publishers: a token for crates.io only from this job.
+    environment: crates-io
     timeout-minutes: 20 # cargo publish builds each crate
     permissions:
       contents: read # checkout
@@ -99,6 +102,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: rust
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
       - run: mise run cargo:publish
@@ -110,6 +115,9 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
+    # Required by PyPI's trusted publisher: a token for PyPI only from this job, not from
+    # cargo's, where the crates' build scripts run.
+    environment: pypi
     timeout-minutes: 10
     permissions:
       contents: read # checkout

@@ -197,9 +197,12 @@ The work is in #11.
   `mise run cargo:publish`, after the binaries, publishes `tpl3k-core` then `tpl3k`, skipping a version
   already there, so a rerun finishes a partial publish. No token: crates.io's
   trusted publishing (#41), from the `cargo` job.
-- One publishing job per registry (#58): `github`, `cargo`, `pypi`, each
-  with only the right it needs; only `github` can write to the repository,
-  and the crates' build scripts run in `cargo` alone.
+- One publishing job per registry (#58): `github`, then `cargo`, and `pypi`.
+  Only `github` can write to the repository. `cargo` and `pypi` each run in
+  a GitHub environment (`crates-io`, `pypi`) that the registry's trusted
+  publisher requires: trusted publishing checks the workflow, not the job,
+  so without it the crates' build scripts, run by `cargo publish`, could get
+  a PyPI token.
 - PyPI as uv and ruff: maturin with `bindings = "bin"` wraps the binary in
   one wheel per platform, no Python code. Copier's users already have pip,
   pipx or uv: `uvx tpl3k` runs it with nothing else to install.
