@@ -122,6 +122,8 @@ pub fn prepare(
     }
     // Every layer is rendered, even with `only`: a collision with another one is found.
     let mut rendered = Vec::new();
+    // The exports of the layers rendered so far, by name.
+    let mut exported = toml::Table::new();
     for layer in layers {
         let locked = old.layers.iter().find(|l| l.name == layer.name());
         // `upgrade <name>` moves that layer only.
@@ -163,13 +165,15 @@ pub fn prepare(
         };
         let answers =
             resolve::resolve_answers(&spec, &layer.answers, &manifest.manifest().vars, ask)?;
-        let tree = render::render(&spec, &files, &answers)?;
+        let (tree, exports) = render::render(&spec, &files, &answers, &exported)?;
+        exported.insert(layer.name().to_owned(), exports.clone().into());
         let lock_layer = LockLayer {
             name: layer.name().to_owned(),
             src: layer.src.clone(),
             resolved_version: version,
             commit,
             answers,
+            exports,
         };
         rendered.push((spec, tree, lock_layer, asked, files));
     }
@@ -197,8 +201,12 @@ pub fn prepare(
             ),
         }
     }
-    // Missing bases of a Git layer: rendered again from the locked commit and answers.
-    for locked in old.layers.iter().filter(|l| is_git(&l.src)) {
+    // Missing bases of a Git layer: rendered again from the locked commit, answers and the
+    // earlier layers' exports.
+    for (index, locked) in old.layers.iter().enumerate() {
+        if !is_git(&locked.src) {
+            continue;
+        }
         let Some(commit) = &locked.commit else {
             continue;
         };
@@ -209,20 +217,24 @@ pub fn prepare(
         if !missing {
             continue;
         }
+        let earlier: toml::Table = old.layers[..index]
+            .iter()
+            .map(|l| (l.name.clone(), l.exports.clone().into()))
+            .collect();
         let rebuilt = (|| -> Result<Tree> {
             // The commit being synced: already read.
             let synced = rendered.iter().find(|(_, _, layer, _, _)| {
                 layer.src == locked.src && layer.commit.as_ref() == Some(commit)
             });
             if let Some((spec, _, _, _, files)) = synced {
-                return Ok(render::render(spec, files, &locked.answers)?);
+                return Ok(render::render(spec, files, &locked.answers, &earlier)?.0);
             }
             let repo = git.repo(&root, &locked.src)?;
             if !repo.has(commit) {
                 repo.fetch()?;
             }
             let (spec, files) = repo.read(commit)?;
-            Ok(render::render(&spec, &files, &locked.answers)?)
+            Ok(render::render(&spec, &files, &locked.answers, &earlier)?.0)
         })();
         match rebuilt {
             Ok(tree) => bases.extend(

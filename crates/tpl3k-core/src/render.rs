@@ -8,15 +8,26 @@ use minijinja::{Environment, UndefinedBehavior};
 use crate::Error;
 use crate::model::{FileEntry, TemplateSpec, Tree};
 
-/// Renders `files` (keyed by source path in `files/`) with the resolved `answers`.
+/// Renders `files` (keyed by source path in `files/`) with the resolved `answers`, and the
+/// template's exports. `layers`: the earlier layers' exports, by layer name.
 /// Only `.j2` files go through the engine, which drops the suffix; the others are copied as
 /// is. Paths are rendered too, then checked: relative, inside the project.
-pub fn render(spec: &TemplateSpec, files: &Tree, answers: &toml::Table) -> Result<Tree, Error> {
+pub fn render(
+    spec: &TemplateSpec,
+    files: &Tree,
+    answers: &toml::Table,
+    layers: &toml::Table,
+) -> Result<(Tree, toml::Table), Error> {
     let env = env();
     let mut ctx = answers.clone();
+    ctx.insert("layers".to_owned(), layers.clone().into());
     for (name, expr) in &spec.computed {
         let value = eval(&env, expr, &ctx, name)?;
         ctx.insert(name.clone(), value);
+    }
+    let mut exports = toml::Table::new();
+    for (name, expr) in &spec.exports {
+        exports.insert(name.clone(), eval(&env, expr, &ctx, name)?);
     }
     for key in spec.files.keys() {
         if !files.contains_key(key) && !files.contains_key(&format!("{key}.j2")) {
@@ -81,7 +92,7 @@ pub fn render(spec: &TemplateSpec, files: &Tree, answers: &toml::Table) -> Resul
             });
         }
     }
-    Ok(out)
+    Ok((out, exports))
 }
 
 /// No loader (templates cannot read other files) and no access to the environment: the
@@ -143,6 +154,42 @@ pub(crate) fn check_path(path: &str) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A first layer: no earlier exports.
+    fn render(spec: &TemplateSpec, files: &Tree, answers: &toml::Table) -> Result<Tree, Error> {
+        super::render(spec, files, answers, &toml::Table::new()).map(|(tree, _)| tree)
+    }
+
+    #[test]
+    fn exports_reach_the_later_layers() {
+        let first = TemplateSpec::parse(
+            "[template]\nname = \"py\"\n[computed]\npkg = \"my_app\"\n[exports]\npkg = \"{{ pkg }}\"\n",
+        )
+        .unwrap();
+        let (_, exports) = super::render(
+            &first,
+            &Tree::new(),
+            &toml::Table::new(),
+            &toml::Table::new(),
+        )
+        .unwrap();
+        assert_eq!(exports["pkg"].as_str(), Some("my_app"));
+
+        let ci = TemplateSpec::parse("[template]\nname = \"ci\"\n").unwrap();
+        let files = tree(&[("ci.yml.j2", "{{ layers.py.pkg }}\n")]);
+        let mut layers = toml::Table::new();
+        layers.insert("py".into(), exports.into());
+        let (out, _) = super::render(&ci, &files, &toml::Table::new(), &layers).unwrap();
+        assert_eq!(out["ci.yml"].content, b"my_app\n");
+        // A layer that is not before this one: an error.
+        let r = super::render(&ci, &files, &toml::Table::new(), &toml::Table::new());
+        assert!(matches!(r, Err(Error::Render { .. })), "{r:?}");
+        let reserved = "[template]\nname = \"t\"\n[computed]\nlayers = \"x\"\n";
+        assert!(matches!(
+            TemplateSpec::parse(reserved),
+            Err(Error::InvalidTemplate(_))
+        ));
+    }
 
     const SPEC: &str = r#"
 [template]

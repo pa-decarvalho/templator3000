@@ -615,6 +615,7 @@ mod tests {
                         resolved_version: None,
                         commit: None,
                         answers: toml::Table::new(),
+                        exports: toml::Table::new(),
                     },
                     spec,
                     tree,

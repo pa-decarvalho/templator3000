@@ -18,6 +18,10 @@ pub struct TemplateSpec {
     /// Values computed from the answers, never asked, in declaration order.
     #[serde(default)]
     pub computed: IndexMap<String, String>,
+    /// Values the layers after this one read as `layers.<name>.<key>`, rendered after
+    /// `[computed]`.
+    #[serde(default)]
+    pub exports: IndexMap<String, String>,
     /// Keyed by source path in `files/`, without `.j2`.
     #[serde(default)]
     pub files: BTreeMap<String, TemplateFileRule>,
@@ -105,6 +109,11 @@ impl TemplateSpec {
                     Error::InvalidTemplate(format!("default of question {name:?}: {e}"))
                 })?;
             }
+        }
+        if spec.questions.contains_key("layers") || spec.computed.contains_key("layers") {
+            return Err(Error::InvalidTemplate(
+                "\"layers\" is reserved for the earlier layers' exports".to_owned(),
+            ));
         }
         if let Some(name) = spec
             .computed
