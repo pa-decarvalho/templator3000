@@ -3,7 +3,8 @@
 # and uploads the archives to that GitHub release, where mise's github: backend finds them;
 # publishes the wheels to PyPI, the crates to crates.io and the documentation to GitHub Pages.
 # Run it by hand on a tag to publish again (the site too: on an older tag, its site). On a pull request that changes the code, its
-# dependencies or this file: build only, without the macOS targets.
+# dependencies or this file: build only, without the macOS targets. A release's failed or
+# cancelled build is rerun by rerun.yml, up to 3 attempts in all.
 name: Publish
 
 on:
@@ -74,10 +75,11 @@ jobs:
             wheels/
 
   # A build cancelled for lack of runners (macOS often) or failed: rerun.yml reruns the
-  # failed jobs once this run is over, up to 3 attempts in all (#85).
+  # failed jobs once this run is over, up to 3 attempts in all (#85). A run cancelled by
+  # hand is not retried.
   retry:
     if: >-
-      always() && github.event_name != 'pull_request' && github.run_attempt < 3
+      !cancelled() && github.event_name != 'pull_request' && github.run_attempt < 3
       && contains(fromJSON('["failure", "cancelled"]'), needs.build.result)
     needs: build
     runs-on: ubuntu-latest
@@ -88,7 +90,9 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh workflow run rerun.yml --ref "$GITHUB_REF" -f run_id="$GITHUB_RUN_ID"
+        run: >-
+          gh workflow run rerun.yml --ref "$GITHUB_REF"
+          -f run_id="$GITHUB_RUN_ID" -f attempt="$GITHUB_RUN_ATTEMPT"
 
   # One job per registry, each with only the right it needs: only this one can write to the
   # repository, and no crate build script runs here.

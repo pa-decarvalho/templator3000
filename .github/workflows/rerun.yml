@@ -9,6 +9,9 @@ on:
       run_id:
         description: The run to rerun
         required: true
+      attempt:
+        description: Its attempt that failed
+        required: true
 
 permissions:
   actions: write
@@ -21,9 +24,15 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       RUN_ID: ${{ inputs.run_id }}
+      ATTEMPT: ${{ inputs.attempt }}
     steps:
       - run: |
           until [ "$(gh run view "$RUN_ID" --json status -q .status)" = completed ]; do
             sleep 30
           done
+          # Rerun by hand meanwhile, or green: nothing to do.
+          read -r attempt conclusion < <(gh run view "$RUN_ID" --json attempt,conclusion -q '"\(.attempt) \(.conclusion)"')
+          if [ "$attempt" != "$ATTEMPT" ] || [ "$conclusion" = success ]; then
+            exit 0
+          fi
           gh run rerun "$RUN_ID" --failed
