@@ -13,6 +13,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::Error;
+use crate::deep_merge::{self, Lists};
 use crate::model::{FileEntry, FileRule, Lock, LockFile, LockLayer, Strategy, TemplateSpec, Tree};
 
 /// The rendered layer: its lock entry, its template and its files.
@@ -103,6 +104,7 @@ pub fn plan(
     inputs: Inputs,
 ) -> Result<Plan, Error> {
     let owners = compile(rules, |r| r.owner.as_deref())?;
+    let lists = compile(rules, |r| r.lists)?;
     let rules = compile(rules, |r| r.strategy)?;
     let composed = compose(&targets, &owners, &rules)?;
     let mut actions = Vec::new();
@@ -148,19 +150,39 @@ pub fn plan(
                 parts.push((name, text));
             }
         }
-        let blocks;
-        let entry = if strategy == Strategy::Append {
-            blocks = FileEntry {
-                content: parts
+        let composed_content = match strategy {
+            Strategy::Append => Some(
+                parts
                     .iter()
                     .flat_map(|(n, c)| wrap(n, c).into_bytes())
                     .collect(),
-                ..rendered.clone()
-            };
-            composed_files.push(blocks.content.clone());
-            &blocks
-        } else {
-            rendered
+            ),
+            Strategy::DeepMerge => {
+                let mode = lists_mode(&lists, &targets, layers, path)?;
+                let renderings: Vec<_> = layers
+                    .iter()
+                    .map(|&i| {
+                        (
+                            targets[i].layer.name.as_str(),
+                            targets[i].tree[path].content.as_slice(),
+                        )
+                    })
+                    .collect();
+                Some(deep_merge::compose(path, &renderings, mode)?)
+            }
+            _ => None,
+        };
+        let blocks;
+        let entry = match composed_content {
+            Some(content) => {
+                blocks = FileEntry {
+                    content,
+                    ..rendered.clone()
+                };
+                composed_files.push(blocks.content.clone());
+                &blocks
+            }
+            None => rendered,
         };
         let new = hash(&entry.content);
         let base = old.files.get(path);
@@ -770,8 +792,7 @@ fn compile<'r, T>(
 
 /// Each rendered path and the layers that write it, in order: the only one that renders it,
 /// the one the project's last matching `owner` names, or every one when all give it `append`
-/// (docs/design.md, #67).
-// ponytail: deep-merge shares a file in #74; until then, a collision.
+/// or all `deep-merge` (docs/design.md, #67).
 fn compose(
     targets: &[Target],
     owners: &[(&str, GlobMatcher, &str)],
@@ -821,7 +842,7 @@ fn compose(
                     first: name(layers[0]),
                     second: name(other),
                 }),
-                _ if of(layers[0]) == Strategy::Append => Ok(layers),
+                _ if matches!(of(layers[0]), Strategy::Append | Strategy::DeepMerge) => Ok(layers),
                 _ => Err(Error::LayerCollision {
                     path: path.clone(),
                     first: name(layers[0]),
@@ -831,6 +852,37 @@ fn compose(
             Ok((path.clone(), writers))
         })
         .collect()
+}
+
+/// deep-merge's list mode: the project's last matching rule, else the layers' templates,
+/// which must agree, else `replace` (docs/design.md, #69).
+fn lists_mode(
+    project: &[(&str, GlobMatcher, Lists)],
+    targets: &[Target],
+    layers: &[usize],
+    path: &str,
+) -> Result<Lists, Error> {
+    if let Some((_, _, mode)) = project.iter().rev().find(|(_, m, _)| m.is_match(path)) {
+        return Ok(*mode);
+    }
+    let of = |i: usize| {
+        let source = &targets[i].tree[path].source;
+        let key = source.strip_suffix(".j2").unwrap_or(source);
+        targets[i]
+            .spec
+            .files
+            .get(key)
+            .and_then(|r| r.lists)
+            .unwrap_or_default()
+    };
+    match layers.iter().find(|&&i| of(i) != of(layers[0])) {
+        Some(&other) => Err(Error::ListsMismatch {
+            path: path.to_owned(),
+            first: targets[layers[0]].layer.name.clone(),
+            second: targets[other].layer.name.clone(),
+        }),
+        None => Ok(of(layers[0])),
+    }
 }
 
 /// The project's last matching `[files]` rule, else the template's, else `merge`.
@@ -1445,6 +1497,67 @@ mod tests {
                 .unwrap_err();
             assert!(matches!(err, Error::InvalidTemplate(_)), "{err}");
         }
+    }
+
+    #[test]
+    fn deep_merge_composes_then_merges_with_the_local_file() {
+        let s = spec("[files.\"p.toml\"]\nstrategy = \"deep-merge\"\nlists = \"union\"\n");
+        let r = IndexMap::new();
+        let mut w = World::default();
+        let base = tree(&[("p.toml", "[tool.a]\nx = 1\nl = [\"a\"]\n")]);
+        let py = tree(&[("p.toml", "[tool.b]\ny = 2\n\n[tool.a]\nl = [\"b\"]\n")]);
+        let p = w
+            .sync_layers(&s, &[("base", &base), ("py", &py)], &r, None, None)
+            .unwrap();
+        assert_eq!(kinds(&p), ["write p.toml"]);
+        let composed = "[tool.a]\nx = 1\nl = [\"a\", \"b\"]\n\n[tool.b]\ny = 2\n";
+        assert_eq!(w.text("p.toml"), composed);
+        assert_eq!(w.lock.files["p.toml"].owners, ["base", "py"]);
+
+        // A local line and a template change far apart: merged as text.
+        w.set("p.toml", &format!("{composed}\n[tool.mine]\nz = 3\n"));
+        let base2 = tree(&[("p.toml", "[tool.a]\nx = 2\nl = [\"a\"]\n")]);
+        let p = w
+            .sync_layers(&s, &[("base", &base2), ("py", &py)], &r, None, None)
+            .unwrap();
+        assert_eq!(kinds(&p), ["merge p.toml"]);
+        let text = w.text("p.toml");
+        assert!(
+            text.contains("x = 2\n") && text.contains("[tool.mine]"),
+            "{text}"
+        );
+
+        // Layers whose templates give different list modes: an error, unless the project sets one.
+        let union = spec("[files.\"f.json\"]\nstrategy = \"deep-merge\"\nlists = \"union\"\n");
+        let plain = spec("[files.\"f.json\"]\nstrategy = \"deep-merge\"\n");
+        let f = tree(&[("f.json", "{}")]);
+        let target = |name: &str, spec| Target {
+            layer: LockLayer {
+                name: name.into(),
+                src: format!("../{name}"),
+                resolved_version: None,
+                commit: None,
+                answers: toml::Table::new(),
+                exports: toml::Table::new(),
+            },
+            spec,
+            tree: &f,
+        };
+        let empty = BTreeMap::new();
+        let run = |text: &str| {
+            let inputs = Inputs {
+                local: &empty,
+                bases: &empty,
+                restore: None,
+                layer: None,
+            };
+            let targets = vec![target("a", &union), target("b", &plain)];
+            plan(targets, &rules(text), &Lock::default(), inputs)
+        };
+        let strategy = "[files.\"f.json\"]\nstrategy = \"deep-merge\"\n";
+        let err = run(strategy).unwrap_err();
+        assert!(matches!(err, Error::ListsMismatch { .. }), "{err}");
+        assert!(run(&format!("{strategy}lists = \"extend\"\n")).is_ok());
     }
 
     #[test]

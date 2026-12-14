@@ -55,6 +55,7 @@ impl Layer {
 #[serde(deny_unknown_fields)]
 pub struct FileRule {
     pub strategy: Option<Strategy>,
+    pub lists: Option<crate::deep_merge::Lists>,
     pub owner: Option<String>,
 }
 
