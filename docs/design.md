@@ -213,8 +213,9 @@ The work is in #11.
   PyPI is skipped by name, so a rerun on the tag finishes a partial upload.
 - The documentation site (#61): Zensical, `zensical.toml` and the pages in
   `docs/`, as brigade's. `mise run lint` builds it (`--strict`: a broken link
-  fails); `publish.yml` deploys it to GitHub Pages on each tag, so it shows
-  the released version.
+  fails); `publish.yml` deploys it to GitHub Pages on each tag, after the
+  registries, so it shows the released version. The `github-pages`
+  environment allows the `*.*.*` tags (by default, only the default branch).
 - Later, only when someone asks (#31): a Homebrew tap, an aqua registry
   entry, install scripts, npm, winget, scoop, conda-forge, Docker.
 

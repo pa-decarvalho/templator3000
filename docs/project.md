@@ -48,9 +48,9 @@ never show in messages.
 
 The layer asks for one of:
 
-- `version`: a semver range against the template's `X.Y.Z` tags (`v`
-  optional), as `"^1.4"` or `">=1, <3"`; a bare `"1.4.2"` is that version
-  only.
+- `version`: a tag's name (`v` optional), used as is; else a semver range
+  against the template's `X.Y.Z` tags, as `"^1.4"` or `">=1, <3"`. A bare
+  `"1.4.2"` is that version only.
 - `branch`: the branch's last commit.
 - `rev`: one commit, which never moves.
 
