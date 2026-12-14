@@ -34,9 +34,10 @@ jobs:
           - aarch64-apple-darwin
           - x86_64-apple-darwin
           - x86_64-pc-windows-msvc
-        # On a pull request, no macOS build: its runners are often not available, and
-        # test.yml already builds on macOS (#83). A release builds every target. (An
-        # `include` would add the excluded targets back: the runner comes from the target.)
+        # On a pull request, no macOS build: its runners are often not available (#83).
+        # test.yml still compiles and tests natively on macOS arm64; the release build
+        # and the x86_64 cross-build are first tried on the tag. (An `include` would add
+        # the excluded targets back: the runner comes from the target.)
         exclude:
           - target: ${{ github.event_name == 'pull_request' && 'aarch64-apple-darwin' || 'none' }}
           - target: ${{ github.event_name == 'pull_request' && 'x86_64-apple-darwin' || 'none' }}
