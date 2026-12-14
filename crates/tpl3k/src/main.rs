@@ -134,10 +134,9 @@ fn run(cli: Cli) -> Result<u8> {
                 e.wrap_err(format!("{path} was created: fix it, then run `tpl3k sync`"))
             })?;
             // The project is generated: a manifest left without `version` is only a warning.
-            let name = read_manifest(manifest)?.manifest().layers[0]
-                .name()
-                .to_owned();
-            if let Err(e) = pin_major(manifest, &name) {
+            let pinned = read_manifest(manifest)
+                .and_then(|m| pin_major(manifest, m.manifest().layers[0].name()));
+            if let Err(e) = pinned {
                 eprintln!("warning: {e:?}");
             }
             Ok(conflicts(written))
@@ -194,14 +193,21 @@ fn run(cli: Cli) -> Result<u8> {
             let (target, value) = assignment
                 .split_once('=')
                 .ok_or_else(|| miette!("expected <layer>.<key>=<value> or vars.<key>=<value>"))?;
-            let Some((scope, key)) = target.split_once('.') else {
-                bail!("expected <layer>.<key>=<value> or vars.<key>=<value>");
-            };
             let value = parse_value(value);
             edit_then_sync(manifest, git, |m| {
-                match scope {
-                    "vars" => m.set_var(key, &value),
-                    layer => m.set_answer(layer_index(m, layer)?, key, &value),
+                // A layer's name may hold dots: the layers are matched first, then `vars.`.
+                let layer = m.manifest().layers.iter().enumerate().find_map(|(i, l)| {
+                    let key = target.strip_prefix(l.name())?.strip_prefix('.')?;
+                    Some((i, key))
+                });
+                match (layer, target.strip_prefix("vars.")) {
+                    (Some((index, key)), _) => m.set_answer(index, key, &value),
+                    (None, Some(key)) => m.set_var(key, &value),
+                    (None, None) => {
+                        return Err(miette!(
+                            "no layer for {target:?}: <layer>.<key> or vars.<key>"
+                        ));
+                    }
                 }
                 Ok(())
             })
@@ -220,8 +226,9 @@ fn render(src: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Edits the manifest, writes it, then syncs; a failed sync puts the manifest back. Returns
-/// whether conflicts were written.
+/// Edits the manifest, writes it, then syncs. A sync that fails before writing anything puts
+/// the manifest back; once files are written, the edited manifest stays, so that
+/// `tpl3k sync` can finish. Returns whether conflicts were written.
 fn edit_then_sync(
     manifest_path: &Path,
     git: git::Git,
@@ -233,11 +240,15 @@ fn edit_then_sync(
     let mut manifest = ManifestFile::parse(&before)?;
     edit(&mut manifest)?;
     sync::write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
-    let synced = sync::sync(manifest_path, false, false, git, None, None);
-    if synced.is_err() {
-        sync::write_atomic(manifest_path, before.as_bytes(), false)?;
+    match sync::prepare(manifest_path, git, false, None, None) {
+        Ok(prepared) => sync::apply_prepared(manifest_path, prepared, false),
+        Err(e) => {
+            if let Err(restore) = sync::write_atomic(manifest_path, before.as_bytes(), false) {
+                eprintln!("warning: {restore:?}");
+            }
+            Err(e)
+        }
     }
-    synced
 }
 
 fn read_manifest(path: &Path) -> Result<ManifestFile> {
@@ -255,15 +266,15 @@ fn layer_index(manifest: &ManifestFile, name: &str) -> Result<usize> {
         .ok_or_else(|| miette!("no layer named {name:?} in the manifest"))
 }
 
-/// `<value>` as TOML (`true`, `3`, `["a"]`, `"x"`), else as text. A float stays text: no
-/// question takes one, and `3.13` is a choice's text.
+/// `<value>` as TOML (`true`, `3`, `["a"]`, `"x"`), else as text. A float or a date stays
+/// text: no question takes one, and `3.13` is a choice's text.
 fn parse_value(text: &str) -> toml::Value {
     let parsed = format!("v = {text}")
         .parse::<toml::Table>()
         .ok()
         .and_then(|mut t| t.remove("v"));
     match parsed {
-        Some(toml::Value::Float(_)) | None => text.into(),
+        Some(toml::Value::Float(_) | toml::Value::Datetime(_)) | None => text.into(),
         Some(value) => value,
     }
 }
