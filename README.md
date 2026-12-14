@@ -1,4 +1,4 @@
-<h1 align="center"><img src="https://raw.githubusercontent.com/pa-decarvalho/templator3000/main/docs/assets/banner.png" alt="templator3000" width="100%"></h1>
+<h1 align="center"><img src="https://raw.githubusercontent.com/pa-decarvalho/tpl3k/main/docs/assets/banner.png" alt="templator3000" width="100%"></h1>
 
 <p align="center">
   <strong>Generate a project from a template, then keep it up to date.</strong>
@@ -8,14 +8,14 @@
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#write-a-template">Write a template</a> ·
-  <a href="https://github.com/pa-decarvalho/templator3000/blob/main/docs/design.md">Design</a> ·
-  <a href="https://github.com/pa-decarvalho/templator3000/blob/main/CHANGELOG.md">Changelog</a>
+  <a href="https://github.com/pa-decarvalho/tpl3k/blob/main/docs/design.md">Design</a> ·
+  <a href="https://github.com/pa-decarvalho/tpl3k/blob/main/CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/pa-decarvalho/templator3000/actions/workflows/test.yml"><img alt="Test" src="https://github.com/pa-decarvalho/templator3000/actions/workflows/test.yml/badge.svg"></a>
+  <a href="https://github.com/pa-decarvalho/tpl3k/actions/workflows/test.yml"><img alt="Test" src="https://github.com/pa-decarvalho/tpl3k/actions/workflows/test.yml/badge.svg"></a>
   <a href="https://crates.io/crates/tpl3k"><img alt="crates.io" src="https://img.shields.io/crates/v/tpl3k"></a>
-  <a href="https://github.com/pa-decarvalho/templator3000/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://github.com/pa-decarvalho/tpl3k/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
 `tpl3k` renders a template into your project, records what it wrote in a
@@ -24,15 +24,15 @@ files you have edited since: your edits stay, conflicts are marked like Git's.
 An alternative to [Copier](https://copier.readthedocs.io/), in one binary,
 with no Python to install.
 
-Early days: one template per project for now (several layers: [#10](https://github.com/pa-decarvalho/templator3000/issues/10)).
+Early days: one template per project for now (several layers: [#10](https://github.com/pa-decarvalho/tpl3k/issues/10)).
 
 ## Install
 
 | With | Command |
 | --- | --- |
-| [mise](https://mise.jdx.dev) | `mise use -g github:pa-decarvalho/templator3000` |
+| [mise](https://mise.jdx.dev) | `mise use -g github:pa-decarvalho/tpl3k` |
 | Cargo | `cargo install tpl3k` |
-| A binary | download it from the [releases](https://github.com/pa-decarvalho/templator3000/releases) (Linux, macOS, Windows) |
+| A binary | download it from the [releases](https://github.com/pa-decarvalho/tpl3k/releases) (Linux, macOS, Windows) |
 
 ## Quick start
 
@@ -90,7 +90,7 @@ conflict is open.
 `--format json` for `status`, `outdated` and `check`; `--offline` never
 fetches. Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift
 or an open conflict (`check`). Coming: `add`, `remove` and `set` with several
-layers ([#10](https://github.com/pa-decarvalho/templator3000/issues/10)), `init --adopt` for an existing project ([#11](https://github.com/pa-decarvalho/templator3000/issues/11)).
+layers ([#10](https://github.com/pa-decarvalho/tpl3k/issues/10)), `init --adopt` for an existing project ([#11](https://github.com/pa-decarvalho/tpl3k/issues/11)).
 
 ## The project manifest
 
@@ -150,9 +150,9 @@ when = "{{ use_click }}"   # generated only when true
 
 ## Learn more
 
-- [docs/design.md](https://github.com/pa-decarvalho/templator3000/blob/main/docs/design.md): how sync, merges and Git sources work,
+- [docs/design.md](https://github.com/pa-decarvalho/tpl3k/blob/main/docs/design.md): how sync, merges and Git sources work,
   and the decisions behind them.
 - Contributing: the work and the open questions are
-  [issues](https://github.com/pa-decarvalho/templator3000/issues).
+  [issues](https://github.com/pa-decarvalho/tpl3k/issues).
 
-License: [MIT](https://github.com/pa-decarvalho/templator3000/blob/main/LICENSE).
+License: [MIT](https://github.com/pa-decarvalho/tpl3k/blob/main/LICENSE).
