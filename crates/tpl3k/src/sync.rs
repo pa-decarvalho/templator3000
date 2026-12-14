@@ -166,7 +166,13 @@ pub fn prepare(
         let answers =
             resolve::resolve_answers(&spec, &layer.answers, &manifest.manifest().vars, ask)?;
         let (tree, exports) = render::render(&spec, &files, &answers, &exported)?;
-        exported.insert(layer.name().to_owned(), exports.clone().into());
+        // `sync --layer`: a layer not synced keeps its locked exports, so the later layers
+        // are rendered with what the lock says.
+        let given = match (only, locked) {
+            (Some(n), Some(l)) if n != layer.name() => l.exports.clone(),
+            _ => exports.clone(),
+        };
+        exported.insert(layer.name().to_owned(), given.into());
         let lock_layer = LockLayer {
             name: layer.name().to_owned(),
             src: layer.src.clone(),

@@ -22,12 +22,13 @@ pub fn render(
     let mut ctx = answers.clone();
     ctx.insert("layers".to_owned(), layers.clone().into());
     for (name, expr) in &spec.computed {
-        let value = eval(&env, expr, &ctx, name)?;
+        let value = eval(&env, expr, &ctx, &format!("computed.{name}"))?;
         ctx.insert(name.clone(), value);
     }
     let mut exports = toml::Table::new();
     for (name, expr) in &spec.exports {
-        exports.insert(name.clone(), eval(&env, expr, &ctx, name)?);
+        let value = eval(&env, expr, &ctx, &format!("exports.{name}"))?;
+        exports.insert(name.clone(), value);
     }
     for key in spec.files.keys() {
         if !files.contains_key(key) && !files.contains_key(&format!("{key}.j2")) {

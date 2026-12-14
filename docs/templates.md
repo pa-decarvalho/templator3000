@@ -64,7 +64,9 @@ gives the others goes in its `[exports]`: the templates after it in the
 project's manifest read it as `layers.<name>.<key>`, in files, paths,
 `[computed]` and `when`. Reading a layer that is not before this one is an
 error, before anything is written. `layers` is reserved: no question or
-computed value takes that name.
+computed value takes that name. A layer name with a `-` is read with
+brackets: `layers["python-template"].package_name`. `tpl3k render` renders
+one template alone: a template that reads `layers` is tried in a project.
 
 ## Files
 
