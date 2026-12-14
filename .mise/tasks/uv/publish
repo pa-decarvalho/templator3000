@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Uploads wheels/ (maturin:build's) to PyPI; in GitHub Actions through trusted publishing"
+set -euo pipefail
+# uv rather than maturin upload, deprecated (PyO3/maturin#2334). --check-url skips what PyPI has.
+uv publish --trusted-publishing automatic --check-url https://pypi.org/simple/ wheels/*.whl

@@ -202,7 +202,8 @@ The work is in #11.
   pipx or uv: `uvx tpl3k` runs it with nothing else to install.
   `mise run maturin:build` makes them next to the archives (a musl wheel is
   tagged manylinux and musllinux: the static binary runs on both), and
-  `maturin:publish` uploads them through PyPI's trusted publishing, no token.
+  `uv:publish` uploads them through PyPI's trusted publishing, no token
+  (`uv publish`: `maturin upload` is deprecated, #55).
 - Later, only when someone asks (#31): a Homebrew tap, an aqua registry
   entry, install scripts, npm, winget, scoop, conda-forge, Docker.
 
