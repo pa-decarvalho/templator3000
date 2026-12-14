@@ -40,6 +40,9 @@ pub struct LockLayer {
     pub commit: Option<String>,
     /// Every answer, defaults included.
     pub answers: toml::Table,
+    /// The template's `[exports]`, rendered: the later layers' `layers.<name>`.
+    #[serde(default, skip_serializing_if = "toml::Table::is_empty")]
+    pub exports: toml::Table,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]

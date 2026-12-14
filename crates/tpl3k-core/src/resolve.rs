@@ -269,7 +269,7 @@ default = ["a"]
             TemplateSpec::parse(both),
             Err(Error::InvalidTemplate(_))
         ));
-        let unknown = "[template]\nname = \"t\"\n[exports]\nx = \"1\"\n";
+        let unknown = "[template]\nname = \"t\"\n[migrations]\nx = \"1\"\n";
         assert!(matches!(
             TemplateSpec::parse(unknown),
             Err(Error::TemplateSpec(_))
@@ -346,6 +346,7 @@ default = ["a"]
             resolved_version: tag.map(String::from),
             commit: Some("9f2c1e7aa".into()),
             answers: toml::Table::new(),
+            exports: toml::Table::new(),
         };
         assert!(still_locked(&layer(""), &locked(None)));
         assert!(still_locked(

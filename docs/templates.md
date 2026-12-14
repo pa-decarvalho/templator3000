@@ -35,6 +35,9 @@ default = false
 [computed]                 # never asked, in order, may use earlier values
 package_name = "{{ project_name | replace('-', '_') }}"
 
+[exports]                  # read by the layers after this one: layers.python.package_name
+package_name = "{{ package_name }}"
+
 [files."src/{{ package_name }}/cli.py"]   # the source path, without .j2
 when = "{{ use_click }}"   # generated only when true
 ```
@@ -52,6 +55,18 @@ when = "{{ use_click }}"   # generated only when true
 | `table` | a TOML table, never asked: given in the project's manifest |
 
 The defaults are checked as the answers are, when the template loads.
+
+## Several layers
+
+A project can stack templates. A question of the same name in several of
+them gets one answer from the project's `[vars]`. A value one template
+gives the others goes in its `[exports]`: the templates after it in the
+project's manifest read it as `layers.<name>.<key>`, in files, paths,
+`[computed]` and `when`. Reading a layer that is not before this one is an
+error, before anything is written. `layers` is reserved: no question or
+computed value takes that name. A layer name with a `-` is read with
+brackets: `layers["python-template"].package_name`. `tpl3k render` renders
+one template alone: a template that reads `layers` is tried in a project.
 
 ## Files
 

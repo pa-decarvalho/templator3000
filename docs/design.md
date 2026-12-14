@@ -26,9 +26,18 @@ default = "3.12"
 [computed]                 # never asked, in order, may use earlier values
 package_name = "{{ project_name | replace('-', '_') }}"
 
+[exports]                  # read by the later layers as layers.python.package_name
+package_name = "{{ package_name }}"
+
 [files."src/{{ package_name }}/cli.py"]   # source path without .j2
 when = "{{ use_click }}"   # rendered only when this gives true (else false)
 ```
+
+- Exports (#71): rendered after `[computed]`, they are in the context of
+  the layers after this one as `layers.<name>.<key>`; a missing or later
+  layer is an undefined value, so a render error before any write.
+  `layers` is reserved. The lock keeps each layer's exports, so that a base
+  rendered again from the lock sees what the earlier layers gave.
 
 - Answers: the layer's `answers`, then `[vars]`, then the question's
   `default`, then a prompt. Without a terminal, a missing answer is an error;
