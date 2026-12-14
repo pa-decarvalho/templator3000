@@ -1,5 +1,5 @@
 # PyPI: maturin wraps the tpl3k binary in one wheel per platform, with no Python code, so that
-# `uvx tpl3k` or `pipx install tpl3k` runs it (`mise run maturin:build`, `maturin:publish`).
+# `uvx tpl3k` or `pipx install tpl3k` runs it (`mise run maturin:build`, `uv:publish`).
 [build-system]
 requires = ["maturin>=1.16,<2"]
 build-backend = "maturin"
