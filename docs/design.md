@@ -256,3 +256,59 @@ A template is described by `.tpl3k/template.toml`, not YAML.
   everything else are kept, checked by a round-trip test.
 - Printing a block to paste was rejected: `add` asks the template's questions
   anyway, and copying answers by hand is error-prone.
+
+### Two layers on one file: the project names its owner (#67)
+
+A path rendered by two layers is an error before any write, naming both
+layers, unless both give it `append` or `deep-merge`, the strategies made
+to share a file; layers giving it different strategies are an error too,
+unless the project's `[files]` sets one. The project settles it in its
+manifest:
+
+```toml
+[files.".editorconfig"]
+owner = "python"   # only this layer writes it; the others' rendering is dropped
+```
+
+- An `owner` naming a layer that does not exist, or that does not render the
+  path, is an error. On a glob, it settles only the matched paths that
+  several layers render. On an `append` or `deep-merge` file, it gives the
+  file to that layer alone instead of sharing it.
+- The project decides, not a template: a template does not know which
+  others it will be combined with.
+- The lock's `owners` holds that layer; for an `append` or `deep-merge`
+  file, every layer that renders it. `status` shows them.
+- A shared file's merge base is the composed file: the lock's hash and the
+  cached base are those of the layers' renderings put together.
+- Rejected: `strategy = "overwrite"` as "the last layer wins" (`overwrite`
+  already means "the template's version replaces yours"); the last layer
+  always winning, silently (a template upgrade could take a file over).
+
+### append's markers are `#` comments (#68)
+
+`append` writes each layer's block between `# >>> tpl3k:<layer> (managed, do
+not edit inside)` and `# <<< tpl3k:<layer>`: the files it is meant for
+(`.gitignore`, `.dockerignore`, `.env`; a `.gitlab-ci.yml` whose last key
+is `include:`, each block a list of entries) all take `#`. Nothing is lost silently: a broken or missing marker is a
+conflict to resolve, and the block of a layer removed or renamed is
+deleted when unchanged, else kept and reported, as a file is. A `comment = "//"` key on the file comes when a template needs it.
+Rejected for now: a comment syntax chosen by extension (a table to keep up,
+surprising for an unknown one).
+
+### deep-merge: lists per file, formatting of the first layer (#69)
+
+- Lists: the template picks per file, `[files."pyproject.toml"] strategy =
+  "deep-merge", lists = "union"` (`replace`, `extend` or `union`), default
+  `replace`; the project can override it in its `[files]`. Layers giving
+  one file different modes are an error, unless the project sets one.
+  `extend`, not `append`: one word, one meaning, `append` being a strategy.
+- Tables merged recursively; for one scalar, the last layer's value wins.
+- A layer's rendering that does not parse: an error before any write,
+  naming the layer and the path.
+- TOML (`toml_edit`): the first layer's document is the base, its comments
+  and key order kept; later layers' keys go at the end of their table.
+- JSON (`serde_json`, `preserve_order`): two-space indentation, key order
+  kept, first layer first. A new `tpl3k-core` dependency; the feature also
+  orders the CLI's `--format json` output by insertion, to check then (#74).
+- deep-merge composes the layers only: the composed file is then merged with
+  the local one as text, three ways, like any file.
