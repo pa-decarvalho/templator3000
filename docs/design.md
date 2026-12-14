@@ -256,3 +256,43 @@ A template is described by `.tpl3k/template.toml`, not YAML.
   everything else are kept, checked by a round-trip test.
 - Printing a block to paste was rejected: `add` asks the template's questions
   anyway, and copying answers by hand is error-prone.
+
+### Two layers on one file: the project names its owner (#67)
+
+A path rendered by two layers is an error before any write, naming both
+layers. The project settles it in its manifest:
+
+```toml
+[files.".editorconfig"]
+owner = "python"   # only this layer writes it; the others' rendering is dropped
+```
+
+- The project decides, not a template: a template does not know which
+  others it will be combined with.
+- The lock records the owner; `status` shows it.
+- Only `append` and `deep-merge` (#73, #74) let several layers share a
+  file, and have no single owner.
+- Rejected: `strategy = "overwrite"` as "the last layer wins" (`overwrite`
+  already means "the template's version replaces yours"); the last layer
+  always winning, silently (a template upgrade could take a file over).
+
+### append's markers are `#` comments (#68)
+
+`append` writes each layer's block between `# >>> tpl3k:<layer> (managed, do
+not edit inside)` and `# <<< tpl3k:<layer>`: the files it is meant for
+(`.gitignore`, `.dockerignore`, `.gitlab-ci.yml`'s `include:`, `.env`) all
+take `#`. A `comment = "//"` key on the file comes when a template needs it.
+Rejected for now: a comment syntax chosen by extension (a table to keep up,
+surprising for an unknown one).
+
+### deep-merge: lists per file, formatting of the first layer (#69)
+
+- Lists: the template picks per file, `[files."pyproject.toml"] strategy =
+  "deep-merge", lists = "union"` (`replace`, `append` or `union`), default
+  `replace`; the project can override it in its `[files]`.
+- TOML (`toml_edit`): the first layer's document is the base, its comments
+  and key order kept; later layers' keys go at the end of their table.
+- JSON (`serde_json`, `preserve_order`): two-space indentation, key order
+  kept, first layer first.
+- deep-merge composes the layers only: the composed file is then merged with
+  the local one as text, three ways, like any file.
