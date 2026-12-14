@@ -3,7 +3,7 @@
 | Command | What it does |
 | --- | --- |
 | `init [<src>]` | Create `.tpl3k/project.toml`; with a template, ask its questions, then sync |
-| `sync` | Bring the project in line with the manifest. `--dry-run`, `--no-input`, `--restore <path>` |
+| `sync` | Bring the project in line with the manifest. `--dry-run`, `--no-input`, `--restore <path>`, `--layer <name>` (only that layer's files) |
 | `diff [<path>]` | Show what a sync would change |
 | `status` | Each generated file: unchanged, changed, deleted or in conflict |
 | `resolve <path>` | Mark a conflict as resolved |
@@ -12,8 +12,8 @@
 | `check` | Fail (exit 3) on drift or an open conflict, for CI |
 | `render <src> <dest>` | Render a local template once, no manifest or lock; never overwrites a file |
 
-Coming: `add`, `remove` and `set` with several layers
-([#10](https://github.com/pa-decarvalho/tpl3k/issues/10)), `init --adopt`
+Coming: `add`, `remove` and `set`
+([#72](https://github.com/pa-decarvalho/tpl3k/issues/72)), `init --adopt`
 for an existing project ([#11](https://github.com/pa-decarvalho/tpl3k/issues/11)).
 
 ## Options

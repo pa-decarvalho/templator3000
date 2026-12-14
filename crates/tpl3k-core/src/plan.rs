@@ -30,6 +30,8 @@ pub struct Inputs<'a> {
     pub bases: &'a BTreeMap<String, Vec<u8>>,
     /// `sync --restore <path>`: write again a file deleted locally.
     pub restore: Option<&'a str>,
+    /// `sync --layer <name>`: only that layer's files; the others' stay as locked.
+    pub layer: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,142 +87,154 @@ impl Plan {
 }
 
 /// The paths whose local content `plan` needs: the generated ones, old and new.
-pub fn paths(target: Option<&Target>, old: &Lock) -> BTreeSet<String> {
-    let new = target.into_iter().flat_map(|t| t.tree.keys());
+pub fn paths(targets: &[Target], old: &Lock) -> BTreeSet<String> {
+    let new = targets.iter().flat_map(|t| t.tree.keys());
     old.files.keys().chain(new).cloned().collect()
 }
 
+/// `targets`: the manifest's layers, in its order.
 pub fn plan(
-    target: Option<Target>,
+    targets: Vec<Target>,
     rules: &IndexMap<String, FileRule>,
     old: &Lock,
     inputs: Inputs,
 ) -> Result<Plan, Error> {
-    let rules = compile(rules)?;
+    let composed = compose(&targets, &compile(rules, |r| r.owner.as_deref())?)?;
+    let rules = compile(rules, |r| r.strategy)?;
     let mut actions = Vec::new();
     let mut restored = false;
     let mut files = BTreeMap::new();
-    let empty = Tree::new();
-    let tree = target.as_ref().map_or(&empty, |t| t.tree);
 
-    if let Some(target) = &target {
-        for (path, entry) in target.tree {
-            let strategy = strategy(&rules, Some(target.spec), path, &entry.source);
-            if strategy == Strategy::Ignore {
-                continue;
+    for (path, &index) in &composed {
+        let target = &targets[index];
+        let entry = &target.tree[path];
+        if inputs.layer.is_some_and(|l| l != target.layer.name) {
+            if let Some(locked) = old.files.get(path) {
+                files.insert(path.clone(), locked.clone());
             }
-            let new = hash(&entry.content);
-            let base = old.files.get(path);
-            let content = inputs.local.get(path);
-            let local = content.map(|c| hash(c));
-            let write = |replaces_changes| Action::Write {
-                path: path.clone(),
-                content: entry.content.clone(),
-                executable: entry.executable,
-                replaces_changes,
-            };
-            let mut merge = |base: &[u8]| {
-                let (action, conflict) = merge(path, base, content.expect("local"), entry);
-                actions.push(action);
+            continue;
+        }
+        let strategy = strategy(&rules, Some(target.spec), path, &entry.source);
+        if strategy == Strategy::Ignore {
+            continue;
+        }
+        let new = hash(&entry.content);
+        let base = old.files.get(path);
+        let content = inputs.local.get(path);
+        let local = content.map(|c| hash(c));
+        let write = |replaces_changes| Action::Write {
+            path: path.clone(),
+            content: entry.content.clone(),
+            executable: entry.executable,
+            replaces_changes,
+        };
+        let mut merge = |base: &[u8]| {
+            let (action, conflict) = merge(path, base, content.expect("local"), entry);
+            actions.push(action);
+            Entry {
+                conflict,
+                ..Entry::new(&new)
+            }
+        };
+        let recorded = match (base, local.as_ref()) {
+            (None, None) => {
+                actions.push(write(false));
+                Entry::new(&new)
+            }
+            (None, Some(l)) if *l == new => Entry::new(&new),
+            (None, Some(l)) if strategy == Strategy::CreateOnly => Entry::new(l),
+            (None, Some(_)) if strategy == Strategy::Overwrite => {
+                actions.push(write(true));
+                Entry::new(&new)
+            }
+            // Added locally and by the template: nothing in common.
+            (None, Some(_)) => merge(b""),
+            (Some(_), None) if inputs.restore == Some(path) => {
+                restored = true;
+                actions.push(write(false));
+                Entry::new(&new)
+            }
+            (Some(b), None) => {
+                if !b.deleted {
+                    let reason = "deleted locally: kept deleted (sync --restore brings it back)";
+                    actions.push(Action::Skip {
+                        path: path.clone(),
+                        reason,
+                    });
+                }
                 Entry {
-                    conflict,
-                    ..Entry::new(&new)
+                    deleted: true,
+                    ..Entry::new(&b.hash)
                 }
-            };
-            let recorded = match (base, local.as_ref()) {
-                (None, None) => {
-                    actions.push(write(false));
-                    Entry::new(&new)
-                }
-                (None, Some(l)) if *l == new => Entry::new(&new),
-                (None, Some(l)) if strategy == Strategy::CreateOnly => Entry::new(l),
-                (None, Some(_)) if strategy == Strategy::Overwrite => {
-                    actions.push(write(true));
-                    Entry::new(&new)
-                }
-                // Added locally and by the template: nothing in common.
-                (None, Some(_)) => merge(b""),
-                (Some(_), None) if inputs.restore == Some(path) => {
-                    restored = true;
-                    actions.push(write(false));
-                    Entry::new(&new)
-                }
-                (Some(b), None) => {
-                    if !b.deleted {
-                        let reason =
-                            "deleted locally: kept deleted (sync --restore brings it back)";
-                        actions.push(Action::Skip {
-                            path: path.clone(),
-                            reason,
-                        });
-                    }
-                    Entry {
-                        deleted: true,
-                        ..Entry::new(&b.hash)
-                    }
-                }
-                (Some(b), Some(_)) if strategy == Strategy::CreateOnly => Entry::new(&b.hash),
-                (Some(_), Some(l)) if *l == new => Entry::new(&new),
-                (Some(b), Some(l)) if *l == b.hash => {
-                    actions.push(write(false));
-                    Entry::new(&new)
-                }
-                // Only the local file changed: an open conflict stays open.
-                (Some(b), Some(_)) if new == b.hash => Entry {
-                    conflict: b.conflict,
-                    ..Entry::new(&new)
-                },
-                (Some(_), Some(_)) if strategy == Strategy::Overwrite => {
-                    actions.push(write(true));
-                    Entry::new(&new)
-                }
-                // A missing base (cache cleared, another machine) merges as if empty.
-                // An open conflict stays open, even if its markers merge cleanly, until the
-                // file is the template's version.
-                (Some(b), Some(_)) => {
-                    let merged = merge(inputs.bases.get(&b.hash).map_or(&[][..], |c| c));
-                    let is_target = matches!(actions.last(),
+            }
+            (Some(b), Some(_)) if strategy == Strategy::CreateOnly => Entry::new(&b.hash),
+            (Some(_), Some(l)) if *l == new => Entry::new(&new),
+            (Some(b), Some(l)) if *l == b.hash => {
+                actions.push(write(false));
+                Entry::new(&new)
+            }
+            // Only the local file changed: an open conflict stays open.
+            (Some(b), Some(_)) if new == b.hash => Entry {
+                conflict: b.conflict,
+                ..Entry::new(&new)
+            },
+            (Some(_), Some(_)) if strategy == Strategy::Overwrite => {
+                actions.push(write(true));
+                Entry::new(&new)
+            }
+            // A missing base (cache cleared, another machine) merges as if empty.
+            // An open conflict stays open, even if its markers merge cleanly, until the
+            // file is the template's version.
+            (Some(b), Some(_)) => {
+                let merged = merge(inputs.bases.get(&b.hash).map_or(&[][..], |c| c));
+                let is_target = matches!(actions.last(),
                         Some(Action::Merge { content, .. }) if lf(content) == lf(&entry.content));
-                    Entry {
-                        conflict: merged.conflict || (b.conflict && !is_target),
-                        ..merged
-                    }
+                Entry {
+                    conflict: merged.conflict || (b.conflict && !is_target),
+                    ..merged
                 }
-            };
-            let Entry {
+            }
+        };
+        let Entry {
+            hash,
+            deleted,
+            conflict,
+        } = recorded;
+        // A change of the bit alone is a change too; the local bit is not tracked.
+        let bit_changed = base.is_some_and(|b| b.executable != entry.executable);
+        let create_only = strategy == Strategy::CreateOnly;
+        if bit_changed && !deleted && local.is_some() && !create_only {
+            actions.push(Action::Chmod {
+                path: path.clone(),
+                executable: entry.executable,
+            });
+        }
+        let owners = vec![target.layer.name.clone()];
+        let source = entry.source.clone();
+        files.insert(
+            path.clone(),
+            LockFile {
+                owners,
+                strategy,
+                source,
                 hash,
                 deleted,
                 conflict,
-            } = recorded;
-            // A change of the bit alone is a change too; the local bit is not tracked.
-            let bit_changed = base.is_some_and(|b| b.executable != entry.executable);
-            let create_only = strategy == Strategy::CreateOnly;
-            if bit_changed && !deleted && local.is_some() && !create_only {
-                actions.push(Action::Chmod {
-                    path: path.clone(),
-                    executable: entry.executable,
-                });
-            }
-            let owners = vec![target.layer.name.clone()];
-            let source = entry.source.clone();
-            files.insert(
-                path.clone(),
-                LockFile {
-                    owners,
-                    strategy,
-                    source,
-                    hash,
-                    deleted,
-                    conflict,
-                    executable: entry.executable,
-                },
-            );
-        }
+                executable: entry.executable,
+            },
+        );
     }
 
-    // Generated before, not any more.
+    // Generated before, not any more: a layer removed, or a file it no longer renders.
     for (path, base) in &old.files {
-        if tree.contains_key(path) {
+        if composed.contains_key(path) {
+            continue;
+        }
+        if inputs
+            .layer
+            .is_some_and(|l| !base.owners.iter().any(|o| o == l))
+        {
+            files.insert(path.clone(), base.clone());
             continue;
         }
         let Some(content) = inputs.local.get(path) else {
@@ -250,7 +264,23 @@ pub fn plan(
     {
         return Err(Error::NothingToRestore(path.to_owned()));
     }
-    let layers = target.map(|t| t.layer).into_iter().collect();
+    let locked = |name: &str| old.layers.iter().find(|l| l.name == name).cloned();
+    let mut layers: Vec<LockLayer> = targets
+        .into_iter()
+        .filter_map(|t| match inputs.layer {
+            Some(l) if l != t.layer.name => locked(&t.layer.name),
+            _ => Some(t.layer),
+        })
+        .collect();
+    if inputs.layer.is_some() {
+        // The layers removed from the manifest are not synced either: their files stay.
+        let removed = old
+            .layers
+            .iter()
+            .filter(|o| !layers.iter().any(|l| l.name == o.name));
+        let removed: Vec<_> = removed.cloned().collect();
+        layers.extend(removed);
+    }
     Ok(Plan {
         actions,
         lock: Lock {
@@ -407,25 +437,79 @@ fn lf(content: &[u8]) -> String {
     String::from_utf8_lossy(content).replace("\r\n", "\n")
 }
 
-fn compile(rules: &IndexMap<String, FileRule>) -> Result<Vec<(GlobMatcher, Strategy)>, Error> {
+/// The `[files]` rules that set `field`, in order: their glob, its matcher and the value.
+fn compile<'r, T>(
+    rules: &'r IndexMap<String, FileRule>,
+    field: impl Fn(&'r FileRule) -> Option<T>,
+) -> Result<Vec<(&'r str, GlobMatcher, T)>, Error> {
     rules
         .iter()
-        .filter_map(|(glob, rule)| rule.strategy.map(|s| (glob, s)))
-        .map(|(glob, s)| {
+        .filter_map(|(glob, rule)| field(rule).map(|v| (glob, v)))
+        .map(|(glob, v)| {
             let matcher = Glob::new(glob)
                 .map_err(|source| Error::Glob {
                     glob: glob.clone(),
                     source,
                 })?
                 .compile_matcher();
-            Ok((matcher, s))
+            Ok((glob.as_str(), matcher, v))
+        })
+        .collect()
+}
+
+/// Each rendered path and the index of the layer that writes it: the only one that renders
+/// it, else the one the project's last matching `owner` names (docs/design.md, #67).
+// ponytail: two layers on one file is always an error here; append and deep-merge share it
+// in #73 and #74.
+fn compose(
+    targets: &[Target],
+    owners: &[(&str, GlobMatcher, &str)],
+) -> Result<BTreeMap<String, usize>, Error> {
+    let name = |i: usize| targets[i].layer.name.clone();
+    let owner_error = |glob: &str, owner: &str, reason| Error::Owner {
+        glob: glob.to_owned(),
+        owner: owner.to_owned(),
+        reason,
+    };
+    let unknown = owners
+        .iter()
+        .find(|(_, _, o)| !targets.iter().any(|t| t.layer.name == *o));
+    if let Some((glob, _, owner)) = unknown {
+        return Err(owner_error(glob, owner, "no such layer".to_owned()));
+    }
+    let mut renderers: BTreeMap<&String, Vec<usize>> = BTreeMap::new();
+    for (i, target) in targets.iter().enumerate() {
+        for path in target.tree.keys() {
+            renderers.entry(path).or_default().push(i);
+        }
+    }
+    renderers
+        .into_iter()
+        .map(|(path, layers)| {
+            let rule = owners.iter().rev().find(|(_, m, _)| m.is_match(path));
+            let index = match rule {
+                // A glob settles only the paths several layers render; a path named exactly
+                // is checked always.
+                Some((glob, _, owner)) if layers.len() > 1 || glob == path => layers
+                    .iter()
+                    .copied()
+                    .find(|&i| targets[i].layer.name == *owner)
+                    .ok_or_else(|| owner_error(glob, owner, format!("it does not render {path}"))),
+                _ if layers.len() > 1 => Err(Error::LayerCollision {
+                    path: path.clone(),
+                    first: name(layers[0]),
+                    second: name(layers[1]),
+                }),
+                _ => Ok(layers[0]),
+            }?;
+            Ok((path.clone(), index))
         })
         .collect()
 }
 
 /// The project's last matching `[files]` rule, else the template's, else `merge`.
 fn strategy(
-    rules: &[(GlobMatcher, Strategy)],
+    rules: &[(&str, GlobMatcher, Strategy)],
     spec: Option<&TemplateSpec>,
     path: &str,
     source: &str,
@@ -433,8 +517,8 @@ fn strategy(
     let project = rules
         .iter()
         .rev()
-        .find(|(m, _)| m.is_match(path))
-        .map(|(_, s)| *s);
+        .find(|(_, m, _)| m.is_match(path))
+        .map(|(_, _, s)| *s);
     let template = || {
         let key = source.strip_suffix(".j2").unwrap_or(source);
         spec?.files.get(key)?.strategy
@@ -506,28 +590,39 @@ mod tests {
             rules: &IndexMap<String, FileRule>,
             restore: Option<&str>,
         ) -> Result<Plan, Error> {
-            let layer = LockLayer {
-                name: "t".into(),
-                src: "../t".into(),
-                resolved_version: None,
-                commit: None,
-                answers: toml::Table::new(),
-            };
+            self.sync_layers(spec, &[("t", t)], rules, restore, None)
+        }
+
+        /// Layers of one template, in order; `only`: `sync --layer`.
+        fn sync_layers(
+            &mut self,
+            spec: &TemplateSpec,
+            layers: &[(&str, &Tree)],
+            rules: &IndexMap<String, FileRule>,
+            restore: Option<&str>,
+            only: Option<&str>,
+        ) -> Result<Plan, Error> {
+            let targets = layers
+                .iter()
+                .map(|(name, tree)| Target {
+                    layer: LockLayer {
+                        name: (*name).into(),
+                        src: format!("../{name}"),
+                        resolved_version: None,
+                        commit: None,
+                        answers: toml::Table::new(),
+                    },
+                    spec,
+                    tree,
+                })
+                .collect();
             let inputs = Inputs {
                 local: &self.files,
                 bases: &self.bases,
                 restore,
+                layer: only,
             };
-            let p = plan(
-                Some(Target {
-                    layer,
-                    spec,
-                    tree: t,
-                }),
-                rules,
-                &self.lock,
-                inputs,
-            )?;
+            let p = plan(targets, rules, &self.lock, inputs)?;
             // What the CLI does: apply, cache the renderings, keep the lock.
             for action in &p.actions {
                 match action {
@@ -542,7 +637,7 @@ mod tests {
                     Action::Skip { .. } | Action::Chmod { .. } => {}
                 }
             }
-            for entry in t.values() {
+            for entry in layers.iter().flat_map(|(_, t)| t.values()) {
                 self.bases
                     .insert(hash(&entry.content), entry.content.clone());
             }
@@ -809,6 +904,71 @@ mod tests {
     }
 
     #[test]
+    fn layers_compose_and_the_project_settles_collisions() {
+        let s = spec("");
+        let mut w = World::default();
+        let base = tree(&[("a", "1\n"), ("shared", "base\n")]);
+        let py = tree(&[("b", "1\n"), ("shared", "py\n")]);
+        let layers = [("base", &base), ("py", &py)];
+        let sync = |w: &mut World, text: &str| w.sync_layers(&s, &layers, &rules(text), None, None);
+
+        // Two layers on one path: an error naming both, before any write.
+        let err = sync(&mut w, "").unwrap_err();
+        assert!(
+            matches!(&err, Error::LayerCollision { path, first, second }
+                if path == "shared" && first == "base" && second == "py"),
+            "{err}"
+        );
+        assert!(w.files.is_empty());
+        // An owner that is not a layer, or that does not render the path it names.
+        for bad in [
+            "[files.shared]\nowner = \"nope\"\n",
+            "[files.a]\nowner = \"py\"\n",
+        ] {
+            let err = sync(&mut w, bad).unwrap_err();
+            assert!(matches!(err, Error::Owner { .. }), "{err}");
+        }
+
+        // A glob settles only the paths several layers render.
+        let p = sync(&mut w, "[files.\"*\"]\nowner = \"py\"\n").unwrap();
+        assert_eq!(kinds(&p), ["write a", "write b", "write shared"]);
+        assert_eq!(w.text("shared"), "py\n");
+        let owners = |w: &World, p: &str| w.lock.files[p].owners.clone();
+        assert_eq!(
+            (owners(&w, "a"), owners(&w, "shared")),
+            (vec!["base".into()], vec!["py".into()])
+        );
+        let names: Vec<_> = w.lock.layers.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["base", "py"]);
+
+        // --layer: only that layer's files; the others' stay as locked.
+        let rules_py = rules("[files.shared]\nowner = \"py\"\n");
+        let base2 = tree(&[("a", "2\n"), ("shared", "base\n")]);
+        let py2 = tree(&[("b", "2\n"), ("shared", "py\n")]);
+        let lock = w.lock.clone();
+        let layers2 = [("base", &base2), ("py", &py2)];
+        let p = w
+            .sync_layers(&s, &layers2, &rules_py, None, Some("base"))
+            .unwrap();
+        assert_eq!(kinds(&p), ["write a"]);
+        assert_eq!(w.lock.files["b"], lock.files["b"]);
+        assert_eq!(w.lock.layers, lock.layers);
+
+        // A layer removed: its files changed locally kept, the others deleted; a path
+        // another layer renders goes to that one.
+        w.set("b", "local\n");
+        let only_base = [("base", &base2)];
+        let p = w
+            .sync_layers(&s, &only_base, &IndexMap::new(), None, None)
+            .unwrap();
+        assert_eq!(kinds(&p), ["write shared", "skip b"]);
+        assert_eq!(w.text("shared"), "base\n");
+        assert_eq!(owners(&w, "shared"), ["base"]);
+        assert_eq!(w.lock.files.keys().collect::<Vec<_>>(), ["a", "shared"]);
+        assert_eq!(w.lock.layers.len(), 1);
+    }
+
+    #[test]
     fn rejects_bad_globs() {
         let r = rules("[files.\"[\"]\nstrategy = \"ignore\"\n");
         let empty = BTreeMap::new();
@@ -816,9 +976,10 @@ mod tests {
             local: &empty,
             bases: &empty,
             restore: None,
+            layer: None,
         };
         assert!(matches!(
-            plan(None, &r, &Lock::default(), inputs),
+            plan(Vec::new(), &r, &Lock::default(), inputs),
             Err(Error::Glob { .. })
         ));
     }

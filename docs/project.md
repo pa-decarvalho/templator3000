@@ -28,6 +28,23 @@ python_version = "3.12"
 strategy = "create-only"
 ```
 
+## Several layers
+
+Each `[[layers]]` entry is a template, rendered in the manifest's order with
+its own answers and version; a layer's name is its `name`, else the last part
+of its `src`. Two layers rendering the same path is an error before any
+write, naming both: the project gives the file to one of them.
+
+```toml
+[files.".editorconfig"]
+owner = "python"   # only this layer writes it; the others' version is dropped
+```
+
+On a glob, `owner` settles only the paths several layers render. Remove a
+layer from the manifest and the next sync deletes its files you have not
+changed, and keeps and reports the others. `sync --layer <name>` writes only
+that layer's files.
+
 ## Answers
 
 For each question of the template, `tpl3k` takes the layer's `answers`,

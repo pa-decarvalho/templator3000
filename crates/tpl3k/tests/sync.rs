@@ -168,3 +168,45 @@ fn status_diff_check_and_resolve() {
     tpl3k(d, &["check"]);
     tpl3k_code(d, &["resolve", "pyproject.toml"], 1);
 }
+
+#[test]
+fn several_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    tpl3k(d, &["init", FIXTURE]);
+    let one_layer = read(d, ".tpl3k/project.toml");
+    fs::create_dir_all(d.join("ci/files")).unwrap();
+    fs::create_dir_all(d.join("ci/.tpl3k")).unwrap();
+    fs::write(
+        d.join("ci/.tpl3k/template.toml"),
+        "[template]\nname = \"ci\"\n",
+    )
+    .unwrap();
+    fs::write(d.join("ci/files/.gitlab-ci.yml"), "ci\n").unwrap();
+    fs::write(d.join("ci/files/extra"), "1\n").unwrap();
+    let two_layers = format!("{one_layer}\n[[layers]]\nsrc = \"ci\"\n");
+    fs::write(d.join(".tpl3k/project.toml"), &two_layers).unwrap();
+
+    // Both render .gitlab-ci.yml: refused, nothing written.
+    tpl3k_code(d, &["sync"], 1);
+    assert!(!d.join("extra").exists());
+
+    let owned = format!("{two_layers}\n[files.\".gitlab-ci.yml\"]\nowner = \"ci\"\n");
+    fs::write(d.join(".tpl3k/project.toml"), owned).unwrap();
+    let out = tpl3k(d, &["sync"]);
+    assert!(out.contains("write     .gitlab-ci.yml"), "{out}");
+    assert_eq!(read(d, ".gitlab-ci.yml"), "ci\n");
+    assert!(tpl3k(d, &["status", "--format", "json"]).contains("\"ci\""));
+
+    // --layer: only that layer.
+    fs::write(d.join("ci/files/extra"), "2\n").unwrap();
+    assert_eq!(tpl3k(d, &["sync", "--layer", "ci"]), "write     extra\n");
+    tpl3k_code(d, &["sync", "--layer", "nope"], 1);
+
+    // The layer removed: its file deleted, .gitlab-ci.yml back to the python layer's.
+    fs::write(d.join(".tpl3k/project.toml"), &one_layer).unwrap();
+    let out = tpl3k(d, &["sync"]);
+    assert!(out.contains("delete    extra"), "{out}");
+    assert!(read(d, ".gitlab-ci.yml").starts_with("test:"), "{out}");
+    assert_eq!(tpl3k(d, &["sync"]), "Up to date.\n");
+}

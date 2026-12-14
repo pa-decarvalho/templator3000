@@ -1,4 +1,4 @@
-//! `tpl3k sync`: renders the manifest's layer, plans against the lock and the project, then
+//! `tpl3k sync`: renders the manifest's layers, plans against the lock and the project, then
 //! applies the plan. `apply` is the only code that writes into the project.
 
 use std::collections::BTreeMap;
@@ -20,8 +20,8 @@ pub struct Prepared {
     manifest: ManifestFile,
     pub root: PathBuf,
     old_text: Option<String>,
-    /// The new rendering, and the answers given at a prompt.
-    rendered: Option<(Tree, Vec<(String, toml::Value)>)>,
+    /// Each layer's new rendering, and the answers given at its prompts.
+    rendered: Vec<(Tree, Vec<(String, toml::Value)>)>,
     /// The project's files that the plan looks at.
     pub local: BTreeMap<String, Vec<u8>>,
     pub plan: Plan,
@@ -98,13 +98,14 @@ pub fn read_local(
     Ok(local)
 }
 
-/// Renders the manifest's layer and plans against the lock and the project. Writes nothing in
-/// the project; a Git layer may fetch into `.tpl3k/git/`.
+/// Renders the manifest's layers and plans against the lock and the project. Writes nothing
+/// in the project; a Git layer may fetch into `.tpl3k/git/`. `only`: `sync --layer`.
 pub fn prepare(
     manifest_path: &Path,
     git: Git,
     no_input: bool,
     restore: Option<&str>,
+    only: Option<&str>,
 ) -> Result<Prepared> {
     let text = fs::read_to_string(manifest_path)
         .into_diagnostic()
@@ -114,68 +115,72 @@ pub fn prepare(
     let (old_text, old) = read_lock(&root)?;
 
     let layers = &manifest.manifest().layers;
-    if layers.len() > 1 {
-        bail!("several layers are not supported yet (#10)");
+    if let Some(name) = only
+        && !layers.iter().any(|l| l.name() == name)
+    {
+        bail!("no layer named {name:?} in {}", manifest_path.display());
     }
-    let rendered = match layers.first() {
-        None => None,
-        Some(layer) => {
-            let locked = old.layers.iter().find(|l| l.name == layer.name());
-            let (version, commit, (spec, files)) = if is_git(&layer.src) {
-                let repo = git.repo(&root, &layer.src)?;
-                // The lock pins the revision; only a change in the manifest or `upgrade`
-                // moves it.
-                let (version, commit) =
-                    match locked.filter(|l| !git.upgrade && resolve::still_locked(layer, l)) {
-                        Some(l) => {
-                            let commit = l.commit.clone().expect("still_locked");
-                            if !repo.has(&commit) {
-                                repo.fetch()?;
-                            }
-                            (l.resolved_version.clone(), commit)
-                        }
-                        None => {
+    // Every layer is rendered, even with `only`: a collision with another one is found.
+    let mut rendered = Vec::new();
+    for layer in layers {
+        let locked = old.layers.iter().find(|l| l.name == layer.name());
+        let (version, commit, (spec, files)) = if is_git(&layer.src) {
+            let repo = git.repo(&root, &layer.src)?;
+            // The lock pins the revision; only a change in the manifest or `upgrade`
+            // moves it.
+            let (version, commit) =
+                match locked.filter(|l| !git.upgrade && resolve::still_locked(layer, l)) {
+                    Some(l) => {
+                        let commit = l.commit.clone().expect("still_locked");
+                        if !repo.has(&commit) {
                             repo.fetch()?;
-                            repo.resolve(layer)?
                         }
-                    };
-                let read = repo.read(&commit)?;
-                (version, Some(commit), read)
-            } else {
-                (None, None, template::read(&root.join(&layer.src))?)
-            };
-            let mut asked = Vec::new();
-            let ask = |name: &str, q: &_| {
-                let value = if no_input {
-                    None
-                } else {
-                    template::ask(name, q)
+                        (l.resolved_version.clone(), commit)
+                    }
+                    None => {
+                        repo.fetch()?;
+                        repo.resolve(layer)?
+                    }
                 };
-                if let Some(v) = &value {
-                    asked.push((name.to_owned(), v.clone()));
-                }
-                value
+            let read = repo.read(&commit)?;
+            (version, Some(commit), read)
+        } else {
+            (None, None, template::read(&root.join(&layer.src))?)
+        };
+        let mut asked = Vec::new();
+        let ask = |name: &str, q: &_| {
+            let value = if no_input {
+                None
+            } else {
+                template::ask(name, q)
             };
-            let answers =
-                resolve::resolve_answers(&spec, &layer.answers, &manifest.manifest().vars, ask)?;
-            let tree = render::render(&spec, &files, &answers)?;
-            let lock_layer = LockLayer {
-                name: layer.name().to_owned(),
-                src: layer.src.clone(),
-                resolved_version: version,
-                commit,
-                answers,
-            };
-            Some((spec, tree, lock_layer, asked, files))
-        }
-    };
+            if let Some(v) = &value {
+                asked.push((name.to_owned(), v.clone()));
+            }
+            value
+        };
+        let answers =
+            resolve::resolve_answers(&spec, &layer.answers, &manifest.manifest().vars, ask)?;
+        let tree = render::render(&spec, &files, &answers)?;
+        let lock_layer = LockLayer {
+            name: layer.name().to_owned(),
+            src: layer.src.clone(),
+            resolved_version: version,
+            commit,
+            answers,
+        };
+        rendered.push((spec, tree, lock_layer, asked, files));
+    }
 
-    let target = rendered.as_ref().map(|(spec, tree, layer, _, _)| Target {
-        layer: layer.clone(),
-        spec,
-        tree,
-    });
-    let local = read_local(&root, plan::paths(target.as_ref(), &old))?;
+    let targets: Vec<_> = rendered
+        .iter()
+        .map(|(spec, tree, layer, _, _)| Target {
+            layer: layer.clone(),
+            spec,
+            tree,
+        })
+        .collect();
+    let local = read_local(&root, plan::paths(&targets, &old))?;
     // The cache only gives bases: without it, files changed on both sides are conflicts.
     let mut bases = BTreeMap::new();
     for base in old.files.values() {
@@ -191,15 +196,23 @@ pub fn prepare(
         }
     }
     // Missing bases of a Git layer: rendered again from the locked commit and answers.
-    if let Some(locked) = old.layers.first().filter(|l| is_git(&l.src))
-        && let Some(commit) = &locked.commit
-        && old.files.values().any(|f| !bases.contains_key(&f.hash))
-    {
+    for locked in old.layers.iter().filter(|l| is_git(&l.src)) {
+        let Some(commit) = &locked.commit else {
+            continue;
+        };
+        let missing = old
+            .files
+            .values()
+            .any(|f| f.owners.contains(&locked.name) && !bases.contains_key(&f.hash));
+        if !missing {
+            continue;
+        }
         let rebuilt = (|| -> Result<Tree> {
             // The commit being synced: already read.
-            if let Some((spec, _, layer, _, files)) = &rendered
-                && layer.commit.as_ref() == Some(commit)
-            {
+            let synced = rendered.iter().find(|(_, _, layer, _, _)| {
+                layer.src == locked.src && layer.commit.as_ref() == Some(commit)
+            });
+            if let Some((spec, _, _, _, files)) = synced {
                 return Ok(render::render(spec, files, &locked.answers)?);
             }
             let repo = git.repo(&root, &locked.src)?;
@@ -221,9 +234,13 @@ pub fn prepare(
         local: &local,
         bases: &bases,
         restore,
+        layer: only,
     };
-    let plan = plan::plan(target, &manifest.manifest().files, &old, inputs)?;
-    let rendered = rendered.map(|(_, tree, _, asked, _)| (tree, asked));
+    let plan = plan::plan(targets, &manifest.manifest().files, &old, inputs)?;
+    let rendered = rendered
+        .into_iter()
+        .map(|(_, tree, _, asked, _)| (tree, asked))
+        .collect();
     Ok(Prepared {
         manifest,
         root,
@@ -243,8 +260,9 @@ pub fn sync(
     no_input: bool,
     git: Git,
     restore: Option<&str>,
+    only: Option<&str>,
 ) -> Result<bool> {
-    let mut prepared = prepare(manifest_path, git, no_input, restore)?;
+    let mut prepared = prepare(manifest_path, git, no_input, restore, only)?;
     print(&prepared.plan);
     if dry_run {
         println!("Dry run: nothing written.");
@@ -252,11 +270,11 @@ pub fn sync(
     }
 
     // Answers given at a prompt go to the manifest, so the next sync does not ask again.
-    if let Some((_, asked)) = &prepared.rendered
-        && !asked.is_empty()
-    {
-        for (name, value) in asked {
-            prepared.manifest.set_answer(0, name, value);
+    if prepared.rendered.iter().any(|(_, asked)| !asked.is_empty()) {
+        for (index, (_, asked)) in prepared.rendered.iter().enumerate() {
+            for (name, value) in asked {
+                prepared.manifest.set_answer(index, name, value);
+            }
         }
         write_atomic(
             manifest_path,
@@ -267,10 +285,12 @@ pub fn sync(
     let Prepared { root, plan, .. } = &prepared;
     apply(root, plan)?;
     // The renderings are the bases of the next sync.
-    if let Some((tree, _)) = &prepared.rendered {
-        if let Err(e) = ignore_local(root) {
-            eprintln!("warning: {e:?}");
-        }
+    if !prepared.rendered.is_empty()
+        && let Err(e) = ignore_local(root)
+    {
+        eprintln!("warning: {e:?}");
+    }
+    for (tree, _) in &prepared.rendered {
         for entry in tree.values() {
             let blob = root
                 .join(CACHE)

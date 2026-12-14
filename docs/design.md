@@ -106,7 +106,15 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   change something (a file or the lock) or a conflict is open.
 - `--format json` for `status` and `check`.
 - Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift.
-- One layer for now: several layers come with #10.
+- Several layers (#70): each is rendered in the manifest's order with its
+  own answers, version and lock entry, then the renderings are put
+  together into one target, merged with the project file by file. A path
+  two layers render is settled by `owner` (#67); a layer removed from the
+  manifest goes like a file no longer rendered: its unchanged files
+  deleted, the changed ones kept and reported.
+- `sync --layer <name>` still renders every layer, so a collision is found,
+  but writes only that layer's files; the other layers' files and lock
+  entries stay as they were.
 
 ## Git sources
 

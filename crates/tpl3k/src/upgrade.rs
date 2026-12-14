@@ -124,7 +124,7 @@ pub fn upgrade(manifest_path: &Path, git: Git, name: Option<&str>, latest: bool)
             write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
         }
     }
-    let synced = sync::sync(manifest_path, false, false, git, None);
+    let synced = sync::sync(manifest_path, false, false, git, None, None);
     // A failed sync puts the manifest back, in line with the lock.
     if synced.is_err() && manifest.to_string() != before {
         write_atomic(manifest_path, before.as_bytes(), false)?;

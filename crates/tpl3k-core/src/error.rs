@@ -86,6 +86,27 @@ pub enum Error {
         second: String,
     },
 
+    #[error("layers {first:?} and {second:?} both render {path}")]
+    #[diagnostic(
+        code(tpl3k::layers::collision),
+        help(
+            "give it to one of them in .tpl3k/project.toml: [files.\"{path}\"] owner = \"{first}\""
+        )
+    )]
+    LayerCollision {
+        path: String,
+        first: String,
+        second: String,
+    },
+
+    #[error("[files.{glob:?}] owner = {owner:?}: {reason}")]
+    #[diagnostic(code(tpl3k::manifest::owner))]
+    Owner {
+        glob: String,
+        owner: String,
+        reason: String,
+    },
+
     #[error("invalid .tpl3k/project.lock: {0}")]
     #[diagnostic(
         code(tpl3k::lock::invalid),
