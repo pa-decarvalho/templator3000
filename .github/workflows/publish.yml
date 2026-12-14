@@ -27,18 +27,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        target:
           # musl: one static binary, whatever the distribution's glibc.
-          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
-          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
-          - { target: aarch64-apple-darwin, os: macos-latest }
-          - { target: x86_64-apple-darwin, os: macos-latest }
-          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          - x86_64-unknown-linux-musl
+          - aarch64-unknown-linux-musl
+          - aarch64-apple-darwin
+          - x86_64-apple-darwin
+          - x86_64-pc-windows-msvc
         # On a pull request, no macOS build: its runners are often not available, and
-        # test.yml already builds on macOS (#83). A release builds every target.
+        # test.yml already builds on macOS (#83). A release builds every target. (An
+        # `include` would add the excluded targets back: the runner comes from the target.)
         exclude:
-          - os: ${{ github.event_name == 'pull_request' && 'macos-latest' || 'none' }}
-    runs-on: ${{ matrix.os }}
+          - target: ${{ github.event_name == 'pull_request' && 'aarch64-apple-darwin' || 'none' }}
+          - target: ${{ github.event_name == 'pull_request' && 'x86_64-apple-darwin' || 'none' }}
+    runs-on: >-
+      ${{ contains(matrix.target, 'windows') && 'windows-latest'
+      || contains(matrix.target, 'apple') && 'macos-latest'
+      || startsWith(matrix.target, 'aarch64') && 'ubuntu-24.04-arm'
+      || 'ubuntu-latest' }}
     timeout-minutes: 30
     defaults:
       run:
