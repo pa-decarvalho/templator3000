@@ -1,4 +1,4 @@
-<h1 align="center"><img src="docs/assets/banner.png" alt="templator3000" width="100%"></h1>
+<h1 align="center"><img src="https://raw.githubusercontent.com/pa-decarvalho/templator3000/main/docs/assets/banner.png" alt="templator3000" width="100%"></h1>
 
 <p align="center">
   <strong>Generate a project from a template, then keep it up to date.</strong>
@@ -8,14 +8,14 @@
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#write-a-template">Write a template</a> ·
-  <a href="docs/design.md">Design</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="https://github.com/pa-decarvalho/templator3000/blob/main/docs/design.md">Design</a> ·
+  <a href="https://github.com/pa-decarvalho/templator3000/blob/main/CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/pa-decarvalho/templator3000/actions/workflows/test.yml"><img alt="Test" src="https://github.com/pa-decarvalho/templator3000/actions/workflows/test.yml/badge.svg"></a>
   <a href="https://crates.io/crates/tpl3k"><img alt="crates.io" src="https://img.shields.io/crates/v/tpl3k"></a>
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://github.com/pa-decarvalho/templator3000/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
 `tpl3k` renders a template into your project, records what it wrote in a
@@ -150,9 +150,9 @@ when = "{{ use_click }}"   # generated only when true
 
 ## Learn more
 
-- [docs/design.md](docs/design.md): how sync, merges and Git sources work,
+- [docs/design.md](https://github.com/pa-decarvalho/templator3000/blob/main/docs/design.md): how sync, merges and Git sources work,
   and the decisions behind them.
 - Contributing: the work and the open questions are
   [issues](https://github.com/pa-decarvalho/templator3000/issues).
 
-License: [MIT](LICENSE).
+License: [MIT](https://github.com/pa-decarvalho/templator3000/blob/main/LICENSE).

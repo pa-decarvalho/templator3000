@@ -90,7 +90,9 @@ save(emblem, "sun", 8)
 # The favicon: the sun alone.
 fav = outline(sun_disk(16, 7.5, 8.5, 6.6, 15, {10, 12}))
 save(fav, "favicon", 8)
-fav.resize((64, 64), Image.NEAREST).save(OUT / "favicon.ico", sizes=[(16, 16), (32, 32), (64, 64)])
+# Each size scaled with NEAREST: left to Pillow, the smaller ones come out blurred.
+fav.resize((64, 64), Image.NEAREST).save(OUT / "favicon.ico", sizes=[(16, 16), (32, 32), (64, 64)],
+                                         append_images=[fav, fav.resize((32, 32), Image.NEAREST)])
 
 
 def starburst(size, points=14, outer=None, inner=None, tilt=-10):
@@ -175,7 +177,7 @@ rnd = random.Random(3000)
 for _ in range(70):
     x, y = rnd.randrange(W), rnd.randrange(HZ - 8)
     banner.putpixel((x, y), RGB["w" if rnd.random() < 0.6 else "s"])
-for x, y in ((180, 8), (300, 40), (205, 30), (120, 46)):
+for x, y in ((180, 8), (300, 40), (205, 30), (192, 44)):
     for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
         banner.putpixel((x + dx, y + dy), RGB["w"])
 sun = sun_disk(64, 31.5, 31.5, 24, 48, {37, 40, 43, 46})
@@ -194,8 +196,8 @@ for off in (3, 8, 15, 25):
 banner.alpha_composite(robot, (12, HZ - 31))
 chrome = ["a", "a", "s", "d", "s", "a", "w"]
 hot = ["h", "y", "y", "o", "o", "m", "m"]
-text(banner, 56, 4, "TEMPLATOR", 2, [c for c in chrome for _ in (0,)])
-x = text(banner, 56, 21, "3000", 3, hot)
+text(banner, 56, 4, "TEMPLATOR", 2, chrome)
+text(banner, 56, 21, "3000", 3, hot)
 text(banner, 56, 43, "SINCE THE YEAR 3000", 1, ["w"] * 7, shadow=False)
 banner.alpha_composite(star, (284, 4))
 banner.resize((1280, 320), Image.NEAREST).save(OUT / "banner.png")
