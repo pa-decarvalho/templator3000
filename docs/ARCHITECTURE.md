@@ -242,7 +242,7 @@ Pour chaque chemin, on calcule d'abord le **rendu composé** de toutes les couch
 | Stratégie | Plusieurs couches ? | Comportement |
 | --- | --- | --- |
 | `merge` (défaut) | Non | Merge à 3 voies texte |
-| `overwrite` | Oui, la dernière gagne | Le rendu remplace le fichier ; avertissement si le local avait dérivé |
+| `overwrite` | Non (voir `owner`, design.md #67) | Le rendu remplace le fichier ; avertissement si le local avait dérivé |
 | `create-only` | Non | Écrit une fois, jamais mis à jour |
 | `deep-merge` | Oui | Fusion structurelle TOML ou JSON : tables récursives, dernier scalaire gagnant, listes `replace` / `append` / `union` |
 | `append` | Oui | Chaque couche ajoute un bloc géré délimité par des marqueurs ; le contenu local hors blocs est conservé |
@@ -259,7 +259,7 @@ __pycache__/
 
 ### Collisions
 
-- Deux couches écrivent le même chemin en `merge` ou `create-only` : erreur **avant toute écriture**, avec les deux couches nommées. La résolution se fait dans le manifeste (`strategy = "overwrite"` ou `owner = "<layer>"`).
+- Deux couches écrivent le même chemin en `merge` ou `create-only` : erreur **avant toute écriture**, avec les deux couches nommées. La résolution se fait dans le manifeste (`owner = "<layer>"` : décision #67 dans `docs/design.md`, qui fait foi).
 - Deux couches déclarent des stratégies différentes pour un même chemin : erreur, sauf surcharge par le projet.
 
 ### YAML
