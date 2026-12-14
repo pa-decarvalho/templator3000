@@ -40,8 +40,9 @@ jobs:
         shell: bash
     env:
       TARGET: ${{ matrix.target }}
-      # The macOS runners have a Rust of their own: without it, rustup warns at length.
-      RUSTUP_INIT_SKIP_PATH_CHECK: yes
+      # For every runner, though only the macOS ones have a Rust of their own, over which
+      # rustup warns at length. Quoted: rustup wants the string "yes".
+      RUSTUP_INIT_SKIP_PATH_CHECK: "yes"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

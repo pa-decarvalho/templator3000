@@ -1,5 +1,17 @@
 #!/usr/bin/env bash
-#MISE description="Uploads wheels/ (maturin:build's) to PyPI; in GitHub Actions through trusted publishing"
+#MISE description="Uploads wheels/ (maturin:build's) to PyPI, skipping those already there; trusted publishing"
 set -euo pipefail
-# uv rather than maturin upload, deprecated (PyO3/maturin#2334). --check-url skips what PyPI has.
-uv publish --trusted-publishing automatic --check-url https://pypi.org/simple/ wheels/*.whl
+# Skipped by name, as a rerun on a tag rebuilds the wheels and they may differ by a byte from those
+# on PyPI (uv's --check-url skips only identical files). PyPI's file list: 404 before the first.
+existing=$(curl -fsS -H 'Accept: application/vnd.pypi.simple.v1+json' https://pypi.org/simple/tpl3k/ 2>/dev/null || true)
+files=()
+for wheel in wheels/*.whl; do
+  if [[ $existing == *"\"$(basename "$wheel")\""* ]]; then
+    echo "$(basename "$wheel") is already on PyPI"
+  else
+    files+=("$wheel")
+  fi
+done
+[ ${#files[@]} -eq 0 ] && exit 0
+# uv rather than maturin upload, deprecated (PyO3/maturin#2334); "always": no OIDC token is an error.
+uv publish --trusted-publishing always "${files[@]}"
