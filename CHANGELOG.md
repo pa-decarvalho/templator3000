@@ -1,3 +1,9 @@
+# [0.5.1](https://github.com/pa-decarvalho/tpl3k/compare/0.5.0...0.5.1) - 2026-12-14
+
+### 🐛 Bug Fixes
+
+- the Pages artifact named after the attempt, so the job can be rerun (#65) [_(5c31055d)_](https://github.com/pa-decarvalho/tpl3k/commit/5c31055d47c7db68ea8ad8cb0caee2356ee874f9)
+
 # [0.5.0](https://github.com/pa-decarvalho/tpl3k/compare/0.4.0...0.5.0) - 2026-12-14
 
 ### 🚀 Features
