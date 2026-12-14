@@ -1,3 +1,9 @@
+# [0.3.1](https://github.com/pa-decarvalho/tpl3k/compare/0.3.0...0.3.1) - 2026-12-14
+
+### 🐛 Bug Fixes
+
+- PyPI upload with uv publish, maturin upload being deprecated; rustup quiet on macOS (#56) [_(77441155)_](https://github.com/pa-decarvalho/tpl3k/commit/77441155a68338fcb28555a70d9fb36c91f36b4d)
+
 # [0.3.0](https://github.com/pa-decarvalho/tpl3k/compare/0.2.0...0.3.0) - 2026-12-14
 
 ### 🚀 Features
