@@ -1,3 +1,3 @@
 [files]
-# The architecture doc is in French.
-extend-exclude = ["docs/ARCHITECTURE.md"]
+# The architecture doc is in French; the changelog is generated (commit hashes).
+extend-exclude = ["docs/ARCHITECTURE.md", "CHANGELOG.md"]
