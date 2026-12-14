@@ -1,0 +1,90 @@
+# Getting started
+
+## Generate a project
+
+`tpl3k init` takes a template, asks its questions, and writes the project:
+
+```console
+$ tpl3k init https://github.com/pa-decarvalho/tpl3k-template-example --project my-app
+$ cd my-app
+```
+
+Commit everything, `.tpl3k/` included: `project.toml` says which template
+and which answers, `project.lock` what was generated from it. Git ignores
+the two local folders, `.tpl3k/cache/` and `.tpl3k/git/`.
+
+```toml
+# .tpl3k/project.toml
+[[layers]]
+src = "https://github.com/pa-decarvalho/tpl3k-template-example"
+version = "^2.0.0"
+[layers.answers]
+project_name = "my-app"
+use_click = true
+```
+
+`init` writes `version = "^X.Y.Z"` for the release it used, as `cargo add`
+does: later upgrades keep compatible versions (the same major; the same
+minor for `0.x`).
+
+## Edit it
+
+The files are yours: change them, delete them. `tpl3k status` says, for
+each generated file, whether it is `unchanged`, `changed`, `deleted` or in
+`conflict`.
+
+## Update it
+
+When the template has a new release:
+
+```console
+$ tpl3k outdated     # which templates have a newer version
+$ tpl3k upgrade      # raise the version within the range, then sync
+$ tpl3k status       # each generated file: unchanged, changed, deleted or in conflict
+```
+
+`tpl3k diff` shows what a sync would write, `tpl3k sync --dry-run` the plan;
+`tpl3k upgrade --latest` goes past the range, to the newest release.
+
+For each file, `tpl3k` compares three versions: what the template generated
+last time (the base, from the lock), what it generates now, and your file.
+
+- Only the template changed it: the new version is written.
+- Only you changed it: it is kept.
+- Both changed it: the changes are merged. Changes that overlap are written
+  between markers, as Git's:
+
+  ```text
+  <<<<<<< local
+  your lines
+  =======
+  the template's lines
+  >>>>>>> template
+  ```
+
+- A binary file changed on both sides keeps yours; the template's version
+  goes to `<path>.tpl3k-new`.
+- A file you deleted stays deleted (`tpl3k sync --restore <path>` brings it
+  back); a file the template no longer generates is deleted, unless you
+  changed it.
+
+## Resolve a conflict
+
+`sync` and `upgrade` exit with code `2` when they wrote a conflict. Fix the
+file (keep what you want, remove the markers; for a binary, delete the
+`.tpl3k-new`), then:
+
+```console
+$ tpl3k resolve <path>
+```
+
+## Check it in CI
+
+`tpl3k check` never asks and changes nothing; it fails (exit code `3`) when
+the project drifted from its template (a sync would change something) or a
+conflict is still open:
+
+```yaml
+# .github/workflows/test.yml
+- run: tpl3k check
+```

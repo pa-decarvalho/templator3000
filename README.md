@@ -5,6 +5,7 @@
 </p>
 
 <p align="center">
+  <a href="https://pa-decarvalho.github.io/tpl3k/"><strong>Documentation</strong></a> ·
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#write-a-template">Write a template</a> ·
@@ -151,6 +152,8 @@ when = "{{ use_click }}"   # generated only when true
 
 ## Learn more
 
+- [The documentation](https://pa-decarvalho.github.io/tpl3k/): the project
+  manifest, writing a template, every command.
 - [docs/design.md](https://github.com/pa-decarvalho/tpl3k/blob/main/docs/design.md): how sync, merges and Git sources work,
   and the decisions behind them.
 - Contributing: the work and the open questions are

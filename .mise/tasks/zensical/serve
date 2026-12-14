@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Preview the documentation site"
+set -euo pipefail
+zensical serve --open
