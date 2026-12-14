@@ -1,3 +1,11 @@
+# [0.6.0](https://github.com/pa-decarvalho/tpl3k/compare/0.5.1...0.6.0) - 2026-12-14
+
+### 🚀 Features
+
+- exports between layers (#79) [_(80625fce)_](https://github.com/pa-decarvalho/tpl3k/commit/80625fce1a47226ee6027457800146b14ef768dc)
+
+- several layers in one sync, with owner for collisions (#77) [_(0140936d)_](https://github.com/pa-decarvalho/tpl3k/commit/0140936d8d8f08d6965223bb806a676908de667b)
+
 # [0.5.1](https://github.com/pa-decarvalho/tpl3k/compare/0.5.0...0.5.1) - 2026-12-14
 
 ### 🐛 Bug Fixes
