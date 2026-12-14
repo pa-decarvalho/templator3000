@@ -54,7 +54,8 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - The engine is sandboxed: no loader (no `include` of other files), no
   environment, undefined variables are errors. The output is deterministic:
   a Git layer's base is rendered again from the lock.
-- A rendered path is relative, `/` separated, without `.`, `..`, empty parts,
+- A rendered path is relative, `/` separated, without `.`, `..`, empty parts
+  (a name an `{% if %}` empties is skipped instead, #91),
   `\` or `:`, and is not under tpl3k's own `.tpl3k/`; two files rendering to one path, or a file to the folder of
   another, are an error.
 - The executable bit is kept; symlinks are refused.
@@ -326,6 +327,37 @@ surprising for an unknown one).
   the cache); a new layer's block goes after the last block, or at the end
   of a file that has none (a `.gitignore` already there). Layers that give
   the file different strategies are an error unless the project sets one.
+
+### Loops and conditions: in the names first, the config for the rest (#91)
+
+A template repeats a file or a folder per item of a list, and skips one on a
+condition, mostly in its names, so that the tree shows where each file goes:
+
+```
+files/services/{% for service in services %}{{ service }}{% endfor %}/main.py.j2
+files/src/{% if use_click %}cli.py{% endif %}.j2
+```
+
+- A path segment that is exactly one `{% for X in Y %}…{% endfor %}` gives
+  one segment per item, `X` bound in the body and in every file under it.
+  This is tpl3k's own meaning: Copier renders the same name once, the items
+  glued together. Two such segments in one path nest (every pair). A
+  `{% for` that is not alone in its segment (a suffix, text around it) is
+  an error, never glued items. Each item must render to one valid,
+  non-empty segment: anything else is an error.
+- A name is rendered after `.j2` is dropped; a segment that renders empty
+  through an `{% if %}` skips its file, or for a folder everything under it,
+  as Copier does. Not an error.
+- `.tpl3k/template.toml` keeps what a name cannot carry well: `when` and
+  `for` (`for = "X in Y"`, per file) with filters or comparisons, then
+  `strategy` and `lists`. Windows forbids `| : " < > * ?` in file names, and
+  a long expression is unreadable there. A `[files]` key is the source path
+  as written, `{% %}` included; a `for` both in a name and in the config of
+  one file is an error.
+- Accepted: two ways to write one condition or loop. Rejected: names only
+  (Windows, readability); config only (the tree no longer shows the
+  repeated folder); a loop guessed from an unknown variable in a name (a
+  typo would multiply files).
 
 ### deep-merge: lists per file, formatting of the first layer (#69)
 
