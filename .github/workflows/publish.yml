@@ -3,7 +3,7 @@
 # and uploads the archives to that GitHub release, where mise's github: backend finds them;
 # publishes the wheels to PyPI, the crates to crates.io and the documentation to GitHub Pages.
 # Run it by hand on a tag to publish again (the site too: on an older tag, its site). On a pull request that changes the code, its
-# dependencies or this file: build only.
+# dependencies or this file: build only, without the macOS targets.
 name: Publish
 
 on:
@@ -34,6 +34,10 @@ jobs:
           - { target: aarch64-apple-darwin, os: macos-latest }
           - { target: x86_64-apple-darwin, os: macos-latest }
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
+        # On a pull request, no macOS build: its runners are often not available, and
+        # test.yml already builds on macOS (#83). A release builds every target.
+        exclude:
+          - os: ${{ github.event_name == 'pull_request' && 'macos-latest' || 'none' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
