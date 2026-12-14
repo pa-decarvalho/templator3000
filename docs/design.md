@@ -327,6 +327,27 @@ surprising for an unknown one).
   of a file that has none (a `.gitignore` already there). Layers that give
   the file different strategies are an error unless the project sets one.
 
+### Loops and conditions: in the names first, the config for the rest (#91)
+
+A template repeats a file or a folder per item of a list, and skips one on a
+condition, mostly in its names, as Copier reads:
+
+```
+files/services/{% for service in services %}{{ service }}{% endfor %}/main.py.j2
+files/src/{% if use_click %}cli.py{% endif %}.j2
+```
+
+- A path segment that is exactly one `{% for X in Y %}…{% endfor %}` gives
+  one segment per item, `X` bound in the body and in every file under it.
+- A name that renders empty is skipped, as in Copier.
+- `.tpl3k/template.toml` keeps what a name cannot carry well: `when` and
+  `for` (`for = "X in Y"`) with filters or comparisons, then `strategy` and
+  `lists`. Windows forbids `| : " < > * ?` in file names, and a long
+  expression is unreadable there.
+- Accepted: two ways to write one condition or loop. Rejected: names only
+  (Windows, readability); config only (far from Copier's templates); a loop
+  guessed from an unknown variable in a name (a typo would multiply files).
+
 ### deep-merge: lists per file, formatting of the first layer (#69)
 
 - Lists: the template picks per file, `[files."pyproject.toml"] strategy =
