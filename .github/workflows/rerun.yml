@@ -1,0 +1,29 @@
+---
+# Started by publish.yml's retry job: waits for that run to be over, then reruns its failed
+# and cancelled jobs (#85). A run cannot be rerun while it is in progress.
+name: Rerun
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The run to rerun
+        required: true
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - run: |
+          until [ "$(gh run view "$RUN_ID" --json status -q .status)" = completed ]; do
+            sleep 30
+          done
+          gh run rerun "$RUN_ID" --failed

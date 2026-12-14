@@ -73,6 +73,23 @@ jobs:
             dist/
             wheels/
 
+  # A build cancelled for lack of runners (macOS often) or failed: rerun.yml reruns the
+  # failed jobs once this run is over, up to 3 attempts in all (#85).
+  retry:
+    if: >-
+      always() && github.event_name != 'pull_request' && github.run_attempt < 3
+      && contains(fromJSON('["failure", "cancelled"]'), needs.build.result)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run rerun.yml --ref "$GITHUB_REF" -f run_id="$GITHUB_RUN_ID"
+
   # One job per registry, each with only the right it needs: only this one can write to the
   # repository, and no crate build script runs here.
   github:
