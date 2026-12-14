@@ -1,7 +1,8 @@
 ---
 # On a release tag X.Y.Z (pushed by Releasaurus, release.yml): builds tpl3k for each platform
 # and uploads the archives to that GitHub release, where mise's github: backend finds them;
-# publishes the wheels to PyPI and the crates to crates.io. Run it by hand on a tag to publish again. On a pull request that changes the code, its
+# publishes the wheels to PyPI, the crates to crates.io and the documentation to GitHub Pages.
+# Run it by hand on a tag to publish again. On a pull request that changes the code, its
 # dependencies or this file: build only.
 name: Publish
 
@@ -135,3 +136,31 @@ jobs:
       - run: mise run uv:publish
         env:
           MISE_TASK_RUN_AUTO_INSTALL: false # uv only, not the Rust toolchain
+
+  # The documentation site (zensical.toml, docs/) to GitHub Pages: it shows the released version.
+  pages:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout
+      pages: write # deploy-pages
+      id-token: write # deploy-pages; no registry takes this environment's token
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: uv pipx:zensical
+      - run: mise run zensical:lint # builds site/
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: false # zensical only, not the Rust toolchain
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deploy

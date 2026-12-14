@@ -1,0 +1,81 @@
+# The project
+
+A project keeps its tpl3k files in `.tpl3k/`:
+
+| File | Written by | Committed |
+| --- | --- | --- |
+| `project.toml` | you, and `init` | yes |
+| `project.lock` | `tpl3k`, on each sync | yes |
+| `cache/`, `git/` | `tpl3k`: merge bases, fetched templates | no (`.tpl3k/.gitignore`) |
+
+`--project <dir>` names the project folder (default `.`).
+
+## The manifest
+
+`.tpl3k/project.toml`:
+
+```toml
+[vars]                 # answers shared by every template that asks them
+project_name = "my-app"
+
+[[layers]]
+src = "https://github.com/acme/templates-python"   # a Git URL, or a local path
+version = "^1.4"       # a semver range on the tags; or branch = "..."; or rev = "..."
+[layers.answers]
+python_version = "3.12"
+
+[files."README.md"]    # the project decides, per file or glob
+strategy = "create-only"
+```
+
+## Answers
+
+For each question of the template, `tpl3k` takes the layer's `answers`,
+then `[vars]`, then the question's default, and asks only when none gives
+one. What you answer at a prompt is saved in `answers`, so the next sync
+does not ask again. Without a terminal (`--no-input`, CI), a missing answer
+is an error.
+
+Every answer is checked against its question: its type, its choices, its
+pattern.
+
+## Sources
+
+`src` is a Git URL (`https://…`, `ssh://…`, or `git+<anything git takes>`)
+or a local path, relative to the project's root. The `git` command does the
+fetching: your SSH keys and credential helpers apply. A URL's credentials
+never show in messages.
+
+The layer asks for one of:
+
+- `version`: a semver range against the template's `X.Y.Z` tags (`v`
+  optional), as `"^1.4"` or `">=1, <3"`; a bare `"1.4.2"` is that version
+  only.
+- `branch`: the branch's last commit.
+- `rev`: one commit, which never moves.
+
+Without any, the highest release tag, else the default branch. The lock
+pins the commit: `sync` keeps it while it answers the manifest, and moving
+within the range is `upgrade`'s job. `--offline` never fetches.
+
+## Strategies
+
+How a file is updated, per file. The template sets them; the project's
+`[files."<glob>"]` rules win, the last match first.
+
+| Strategy | What it does |
+| --- | --- |
+| `merge` | Default. Three-way merge of the template's changes into yours |
+| `overwrite` | The template's version replaces yours |
+| `create-only` | Written once, then never updated nor deleted |
+| `ignore` | Never written |
+
+## Safety
+
+- Every write goes to a temporary file renamed over the target, and the lock
+  is written last: an interrupted sync can be run again, and a second sync
+  writes nothing.
+- No path from a template or a lock can touch a file outside the project, or
+  in `.tpl3k/`.
+- A file you changed is never replaced without a merge, except with
+  `overwrite`.

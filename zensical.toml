@@ -1,0 +1,22 @@
+# templator3000's documentation site: the pages in docs/. Preview: mise run zensical:serve.
+
+[project]
+site_name = "templator3000"
+site_description = "Generate a project from a template, then keep it up to date"
+site_url = "https://pa-decarvalho.github.io/tpl3k/"
+repo_url = "https://github.com/pa-decarvalho/tpl3k"
+repo_name = "pa-decarvalho/tpl3k"
+# docs/ARCHITECTURE.md (French) is built too, out of the navigation, until #13 deletes it.
+nav = [
+    { "Home" = "index.md" },
+    { "Getting started" = "getting-started.md" },
+    { "The project" = "project.md" },
+    { "Write a template" = "templates.md" },
+    { "Commands" = "commands.md" },
+    { "Design" = "design.md" },
+]
+
+[project.theme]
+features = ["content.code.copy", "navigation.footer"]
+logo = "assets/robot.png"
+favicon = "assets/favicon.png"

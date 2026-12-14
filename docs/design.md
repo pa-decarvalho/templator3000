@@ -211,6 +211,10 @@ The work is in #11.
   `uv:publish` uploads them through PyPI's trusted publishing, no token
   (`uv publish`: `maturin upload` is deprecated, #55); a wheel already on
   PyPI is skipped by name, so a rerun on the tag finishes a partial upload.
+- The documentation site (#61): Zensical, `zensical.toml` and the pages in
+  `docs/`, as brigade's. `mise run lint` builds it (`--strict`: a broken link
+  fails); `publish.yml` deploys it to GitHub Pages on each tag, so it shows
+  the released version.
 - Later, only when someone asks (#31): a Homebrew tap, an aqua registry
   entry, install scripts, npm, winget, scoop, conda-forge, Docker.
 

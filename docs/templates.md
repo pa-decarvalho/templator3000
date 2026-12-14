@@ -1,0 +1,83 @@
+# Write a template
+
+A template is a Git repository (or a folder) with:
+
+- `.tpl3k/template.toml`: its name, its questions, its computed values and
+  its per-file rules;
+- `files/`: what it generates, as it will be in the project.
+
+Its releases are its `X.Y.Z` tags (`v` optional). A full example:
+[tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example).
+
+## The manifest
+
+```toml
+# .tpl3k/template.toml
+[template]
+name = "python"
+min_tool_version = "0.3"   # this tpl3k version or later
+
+[questions.project_name]
+type = "string"
+help = "Project name"
+validate = "^[a-z][a-z0-9-]+$"   # a regex, for a string
+default = "my-app"
+
+[questions.python_version]
+type = "choice"
+choices = ["3.11", "3.12", "3.13"]
+default = "3.12"
+
+[questions.use_click]
+type = "bool"
+default = false
+
+[computed]                 # never asked, in order, may use earlier values
+package_name = "{{ project_name | replace('-', '_') }}"
+
+[files."src/{{ package_name }}/cli.py"]   # the source path, without .j2
+when = "{{ use_click }}"   # generated only when true
+```
+
+## Questions
+
+| Type | Answer |
+| --- | --- |
+| `string` | text; `validate` is a regex it must match |
+| `int` | a whole number |
+| `bool` | `true` or `false` |
+| `choice` | one of `choices` |
+| `multichoice` | a list of `choices` |
+| `list` | a list of texts |
+| `table` | a TOML table, never asked: given in the project's manifest |
+
+The defaults are checked as the answers are, when the template loads.
+
+## Files
+
+- `.j2` files are rendered with [minijinja](https://github.com/mitsuhiko/minijinja)
+  (Jinja2 syntax) and lose the suffix; the others are copied as is, so the
+  `{{ }}` of a GitHub Actions or Helm file need no escaping.
+- File and folder names are always rendered: `src/{{ package_name }}/`.
+- `[files."<source path>"]`: `when` (generated only when it gives true) and
+  `strategy` (see [Strategies](project.md#strategies)).
+- The executable bit is kept; symlinks are refused.
+
+The engine is sandboxed: no `include` of other files, no environment
+variables, and an undefined variable is an error. A value that is only
+`{{ expr }}` keeps its type: a computed `false` stays false.
+
+## Try it
+
+Without a project, render it once into an empty folder:
+
+```console
+$ tpl3k render ./my-template /tmp/out
+```
+
+`render` never overwrites a file: when any target exists, it writes nothing.
+
+## Release it
+
+Tag it `X.Y.Z` and push the tag: projects with a range that takes it see it
+in `tpl3k outdated`, and get it with `tpl3k upgrade`.
