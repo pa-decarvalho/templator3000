@@ -13,8 +13,8 @@ license = "MIT"
 keywords = ["template", "scaffolding", "generator", "copier"]
 
 [project.urls]
-Repository = "https://github.com/pa-decarvalho/templator3000"
-Changelog = "https://github.com/pa-decarvalho/templator3000/blob/main/CHANGELOG.md"
+Repository = "https://github.com/pa-decarvalho/tpl3k"
+Changelog = "https://github.com/pa-decarvalho/tpl3k/blob/main/CHANGELOG.md"
 
 [tool.maturin]
 bindings = "bin"
