@@ -165,6 +165,11 @@ names the project.
 The project is templator3000; its command, and the crate that holds it, is
 `tpl3k`.
 
+- Everything people type is `tpl3k`: the command, the crates, the PyPI
+  package and the repository (`pa-decarvalho/tpl3k`, renamed from
+  `templator3000` in #50, before the trusted publishers that name it).
+  templator3000 is the name shown: the banner, the title.
+
 - Checked free in December 2026: crates.io (`tpl3k`, `tpl3k-core`,
   `templator3000`), Homebrew, mise and aqua registries, Linux distributions
   (Repology), no `tpl3k` command elsewhere. `sh1njure/templator3000` on
@@ -175,7 +180,7 @@ The project is templator3000; its command, and the crate that holds it, is
 ### Distribution (#2)
 
 From the first release: binaries for Linux, macOS and Windows on the GitHub
-releases, installed with mise (`github:pa-decarvalho/templator3000`), the
+releases, installed with mise (`github:pa-decarvalho/tpl3k`), the
 `tpl3k` crate on crates.io (which also holds the name), and wheels on PyPI.
 The work is in #11.
 
