@@ -244,7 +244,7 @@ Pour chaque chemin, on calcule d'abord le **rendu composé** de toutes les couch
 | `merge` (défaut) | Non | Merge à 3 voies texte |
 | `overwrite` | Non (voir `owner`, design.md #67) | Le rendu remplace le fichier ; avertissement si le local avait dérivé |
 | `create-only` | Non | Écrit une fois, jamais mis à jour |
-| `deep-merge` | Oui | Fusion structurelle TOML ou JSON : tables récursives, dernier scalaire gagnant, listes `replace` / `append` / `union` |
+| `deep-merge` | Oui | Fusion structurelle TOML ou JSON : tables récursives, dernier scalaire gagnant, listes `replace` / `extend` / `union` |
 | `append` | Oui | Chaque couche ajoute un bloc géré délimité par des marqueurs ; le contenu local hors blocs est conservé |
 | `ignore` | — | Choisi par le projet : jamais écrit ni suivi |
 
