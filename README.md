@@ -1,4 +1,4 @@
-<h1 align="center">templator3000</h1>
+<h1 align="center"><img src="docs/assets/banner.png" alt="templator3000" width="100%"></h1>
 
 <p align="center">
   <strong>Generate a project from a template, then keep it up to date.</strong>
