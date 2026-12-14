@@ -99,6 +99,17 @@ pub enum Error {
         second: String,
     },
 
+    #[error("layers {first:?} and {second:?} give {path} different strategies")]
+    #[diagnostic(
+        code(tpl3k::layers::strategy),
+        help("set one in .tpl3k/project.toml: [files.\"{path}\"] strategy = \"append\"")
+    )]
+    StrategyMismatch {
+        path: String,
+        first: String,
+        second: String,
+    },
+
     #[error("[files.{glob:?}] owner = {owner:?}: {reason}")]
     #[diagnostic(code(tpl3k::manifest::owner))]
     Owner {

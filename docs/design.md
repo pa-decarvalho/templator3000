@@ -319,6 +319,14 @@ deleted when unchanged, else kept and reported, as a file is. A `comment = "//"`
 Rejected for now: a comment syntax chosen by extension (a table to keep up,
 surprising for an unknown one).
 
+- How it merges (#73): not a 3-way merge of the whole file, where the
+  user's lines right after the last block would conflict with any layer
+  added or removed. The user's lines outside the blocks are kept as they
+  are; each block is merged with its own base (the last composed file, in
+  the cache); a new layer's block goes after the last block, or at the end
+  of a file that has none (a `.gitignore` already there). Layers that give
+  the file different strategies are an error unless the project sets one.
+
 ### deep-merge: lists per file, formatting of the first layer (#69)
 
 - Lists: the template picks per file, `[files."pyproject.toml"] strategy =

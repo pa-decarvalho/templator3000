@@ -316,16 +316,14 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
     {
         eprintln!("warning: {e:?}");
     }
-    for (tree, _) in &prepared.rendered {
-        for entry in tree.values() {
-            let blob = root
-                .join(CACHE)
-                .join(blob_name(&plan::hash(&entry.content)));
-            if !blob.exists()
-                && let Err(e) = write_atomic(&blob, &entry.content, false)
-            {
-                eprintln!("warning: {e:?}");
-            }
+    let rendered = prepared.rendered.iter().flat_map(|(tree, _)| tree.values());
+    // The composed files (append) are bases too.
+    for content in rendered.map(|e| &e.content).chain(&plan.composed) {
+        let blob = root.join(CACHE).join(blob_name(&plan::hash(content)));
+        if !blob.exists()
+            && let Err(e) = write_atomic(&blob, content, false)
+        {
+            eprintln!("warning: {e:?}");
         }
     }
     if prepared.lock_changes() {
