@@ -1,3 +1,9 @@
+# [0.4.0](https://github.com/pa-decarvalho/tpl3k/compare/0.3.1...0.4.0) - 2026-12-14
+
+### 🚀 Features
+
+- crates.io trusted publishing, one publishing job per registry (#59) [_(97e1801c)_](https://github.com/pa-decarvalho/tpl3k/commit/97e1801c5de945b11d63eb8a408c61c430fc0f3a)
+
 # [0.3.1](https://github.com/pa-decarvalho/tpl3k/compare/0.3.0...0.3.1) - 2026-12-14
 
 ### 🐛 Bug Fixes
