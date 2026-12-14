@@ -63,6 +63,8 @@ pub enum QuestionType {
 #[serde(deny_unknown_fields)]
 pub struct TemplateFileRule {
     pub strategy: Option<Strategy>,
+    /// deep-merge: how the later layers' lists join.
+    pub lists: Option<crate::deep_merge::Lists>,
     /// Rendered: the file is rendered only when it gives `true`.
     pub when: Option<String>,
 }

@@ -110,6 +110,17 @@ pub enum Error {
         second: String,
     },
 
+    #[error("layers {first:?} and {second:?} give {path} different list modes")]
+    #[diagnostic(
+        code(tpl3k::layers::lists),
+        help("set one in .tpl3k/project.toml: [files.\"{path}\"] lists = \"union\"")
+    )]
+    ListsMismatch {
+        path: String,
+        first: String,
+        second: String,
+    },
+
     #[error("[files.{glob:?}] owner = {owner:?}: {reason}")]
     #[diagnostic(code(tpl3k::manifest::owner))]
     Owner {

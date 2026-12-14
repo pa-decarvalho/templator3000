@@ -344,3 +344,10 @@ surprising for an unknown one).
   orders the CLI's `--format json` output by insertion, to check then (#74).
 - deep-merge composes the layers only: the composed file is then merged with
   the local one as text, three ways, like any file.
+- Done in #74: a `.toml` or `.json` path only, else an error; a table a later
+  layer adds gets one blank line above its header. `preserve_order` now
+  orders the CLI's `--format json` objects as written (`outdated`: `name`,
+  `current`, `wanted`, `latest`; `check`: `drift`, `conflicts`), no longer
+  alphabetically: kept, it reads better. Under `sync --layer`, a shared
+  deep-merge file is composed from every layer's current rendering: a
+  layer's part cannot be taken back out of the composed file.

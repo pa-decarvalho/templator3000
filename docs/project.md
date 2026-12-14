@@ -33,8 +33,8 @@ strategy = "create-only"
 Each `[[layers]]` entry is a template, rendered in the manifest's order with
 its own answers and version; a layer's name is its `name`, else the last part
 of its `src`. Two layers rendering the same path is an error before any
-write, naming both, unless both give it `append`: the project gives the
-file to one of them.
+write, naming both, unless both give it `append` or both `deep-merge`:
+the project gives the file to one of them.
 
 ```toml
 [files.".editorconfig"]
@@ -86,6 +86,7 @@ How a file is updated, per file. The template sets them; the project's
 | `merge` | Default. Three-way merge of the template's changes into yours |
 | `overwrite` | The template's version replaces yours |
 | `create-only` | Written once, then never updated nor deleted |
+| `deep-merge` | A `.toml` or `.json` file several layers add to: tables merged, the last layer's value wins, lists as `lists` says (`replace`, `extend` or `union`); then merged with yours. For `pyproject.toml`, `package.json` |
 | `append` | Each layer's lines in its own block, between `# >>> tpl3k:<layer>` and `# <<< tpl3k:<layer>`; your lines outside the blocks stay. For `.gitignore`, `.dockerignore`, `.env` |
 | `ignore` | Never written |
 
