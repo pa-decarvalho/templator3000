@@ -1,7 +1,158 @@
-# templator3000
+<h1 align="center">templator3000</h1>
 
-`tpl3k`: generate projects from one or more templates and keep them up to
-date, an alternative to [Copier](https://copier.readthedocs.io/). Early work:
-see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (in French).
+<p align="center">
+  <strong>Generate a project from a template, then keep it up to date.</strong>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#write-a-template">Write a template</a> ·
+  <a href="docs/design.md">Design</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/pa-decarvalho/templator3000/actions/workflows/test.yml"><img alt="Test" src="https://github.com/pa-decarvalho/templator3000/actions/workflows/test.yml/badge.svg"></a>
+  <a href="https://crates.io/crates/tpl3k"><img alt="crates.io" src="https://img.shields.io/crates/v/tpl3k"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
+</p>
+
+`tpl3k` renders a template into your project, records what it wrote in a
+lock file, and on the next template release merges the changes into the
+files you have edited since: your edits stay, conflicts are marked like Git's.
+An alternative to [Copier](https://copier.readthedocs.io/), in one binary,
+with no Python to install.
+
+Early days: one template per project for now (several layers: [#10](https://github.com/pa-decarvalho/templator3000/issues/10)).
+
+## Install
+
+| With | Command |
+| --- | --- |
+| [mise](https://mise.jdx.dev) | `mise use -g github:pa-decarvalho/templator3000` |
+| Cargo | `cargo install tpl3k` |
+| A binary | download it from the [releases](https://github.com/pa-decarvalho/templator3000/releases) (Linux, macOS, Windows) |
+
+## Quick start
+
+Generate a project from a template on GitHub; `tpl3k` asks the template's
+questions:
+
+```console
+$ tpl3k init https://github.com/pa-decarvalho/tpl3k-template-example --project my-app
+$ cd my-app
+```
+
+Commit everything, `.tpl3k/` included: `project.toml` says which template
+and which answers, `project.lock` what was generated from it.
+
+```toml
+# .tpl3k/project.toml
+[[layers]]
+src = "https://github.com/pa-decarvalho/tpl3k-template-example"
+version = "^2.0.0"
+[layers.answers]
+project_name = "my-app"
+use_click = true
+```
+
+Later, when the template has a new release:
+
+```console
+$ tpl3k outdated     # which templates have a newer version
+$ tpl3k upgrade      # raise the version within the range, then sync
+$ tpl3k status       # each generated file: unchanged, changed, deleted or in conflict
+```
+
+A file changed on both sides is merged; overlapping changes are written
+between `<<<<<<< local` and `>>>>>>> template`; a binary file keeps yours,
+and the template's version goes to `<path>.tpl3k-new`. Fix the file (and
+delete the `.tpl3k-new`), then `tpl3k resolve <path>`.
+
+In CI, `tpl3k check` fails when the project drifted from its template or a
+conflict is open.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `init [<src>]` | Create `.tpl3k/project.toml`; with a template, ask its questions, then sync |
+| `sync` | Bring the project in line with the manifest. `--dry-run`, `--no-input` |
+| `diff [<path>]` | Show what a sync would change |
+| `status` | Each generated file: unchanged, changed, deleted or in conflict |
+| `resolve <path>` | Mark a conflict as resolved |
+| `outdated` | List the templates that have a newer version |
+| `upgrade [<name>]` | Raise the version within the manifest's range (`--latest`: past it), then sync |
+| `check` | Fail (exit 3) on drift or an open conflict, for CI |
+| `render <src> <dest>` | Render a local template once, no manifest or lock; never overwrites a file |
+
+`--format json` for `status`, `outdated` and `check`; `--offline` never
+fetches. Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift
+or an open conflict (`check`). Coming: `add`, `remove` and `set` with several
+layers ([#10](https://github.com/pa-decarvalho/templator3000/issues/10)), `init --adopt` for an existing project ([#11](https://github.com/pa-decarvalho/templator3000/issues/11)).
+
+## The project manifest
+
+`.tpl3k/project.toml`:
+
+```toml
+[vars]                 # answers shared by every template that asks them
+project_name = "my-app"
+
+[[layers]]
+src = "https://github.com/acme/templates-python"   # a Git URL, or a local path
+version = "^1.4"       # a semver range on the tags; or branch = "..."; or rev = "..."
+[layers.answers]
+python_version = "3.12"
+
+[files."README.md"]    # the project decides, per file or glob
+strategy = "create-only"
+```
+
+Strategies: `merge` (default), `overwrite`, `create-only` (written once,
+then left alone), `ignore`. The Git command does the fetching: your SSH keys
+and credential helpers apply.
+
+## Write a template
+
+A template is a Git repository (or a folder) with `.tpl3k/template.toml` and
+a `files/` folder. Its releases are its `X.Y.Z` tags (`v` optional).
+
+```toml
+# .tpl3k/template.toml
+[template]
+name = "python"
+
+[questions.project_name]
+type = "string"        # string, int, bool, choice, multichoice, list, table
+help = "Project name"
+validate = "^[a-z][a-z0-9-]+$"
+default = "my-app"
+
+[questions.use_click]
+type = "bool"
+default = false
+
+[computed]             # never asked
+package_name = "{{ project_name | replace('-', '_') }}"
+
+[files."src/{{ package_name }}/cli.py"]
+when = "{{ use_click }}"   # generated only when true
+```
+
+- `.j2` files are rendered with [minijinja](https://github.com/mitsuhiko/minijinja)
+  (Jinja2 syntax) and lose the suffix; the others are copied as is, so the
+  `{{ }}` of a CI file needs no escaping. File and folder names are always
+  rendered.
+- Try it without a project: `tpl3k render ./my-template /tmp/out`.
+- A full example: [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example).
+
+## Learn more
+
+- [docs/design.md](docs/design.md): how sync, merges and Git sources work,
+  and the decisions behind them.
+- Contributing: the work and the open questions are
+  [issues](https://github.com/pa-decarvalho/templator3000/issues).
 
 License: [MIT](LICENSE).
