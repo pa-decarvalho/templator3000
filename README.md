@@ -24,7 +24,7 @@ files you have edited since: your edits stay, conflicts are marked like Git's.
 An alternative to [Copier](https://copier.readthedocs.io/), in one binary,
 with no Python to install.
 
-Early days: one template per project for now (several layers: #10).
+Early days: one template per project for now (several layers: [#10](https://github.com/pa-decarvalho/templator3000/issues/10)).
 
 ## Install
 
@@ -66,8 +66,9 @@ $ tpl3k status       # each generated file: unchanged, changed, deleted or in co
 ```
 
 A file changed on both sides is merged; overlapping changes are written
-between `<<<<<<< local` and `>>>>>>> template`. Fix them, then
-`tpl3k resolve <path>`.
+between `<<<<<<< local` and `>>>>>>> template`; a binary file keeps yours,
+and the template's version goes to `<path>.tpl3k-new`. Fix the file (and
+delete the `.tpl3k-new`), then `tpl3k resolve <path>`.
 
 In CI, `tpl3k check` fails when the project drifted from its template or a
 conflict is open.
@@ -76,20 +77,20 @@ conflict is open.
 
 | Command | What it does |
 | --- | --- |
-| `init [<src>]` | Create `.tpl3k/project.toml`; with a template, ask its questions, then sync. `--adopt` for an existing project |
+| `init [<src>]` | Create `.tpl3k/project.toml`; with a template, ask its questions, then sync |
 | `sync` | Bring the project in line with the manifest. `--dry-run`, `--no-input` |
 | `diff [<path>]` | Show what a sync would change |
 | `status` | Each generated file: unchanged, changed, deleted or in conflict |
 | `resolve <path>` | Mark a conflict as resolved |
 | `outdated` | List the templates that have a newer version |
 | `upgrade [<name>]` | Raise the version within the manifest's range (`--latest`: past it), then sync |
-| `set <layer>.<key>=<value>` | Change an answer |
-| `add <src>` / `remove <name>` | Add or remove a template |
-| `check` | Fail on drift (exit 3) or an open conflict (for CI) |
+| `check` | Fail (exit 3) on drift or an open conflict, for CI |
 | `render <src> <dest>` | Render a local template once, no manifest or lock; never overwrites a file |
 
 `--format json` for `status`, `outdated` and `check`; `--offline` never
-fetches. Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift.
+fetches. Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift
+or an open conflict (`check`). Coming: `add`, `remove` and `set` with several
+layers ([#10](https://github.com/pa-decarvalho/templator3000/issues/10)), `init --adopt` for an existing project ([#11](https://github.com/pa-decarvalho/templator3000/issues/11)).
 
 ## The project manifest
 
