@@ -1,0 +1,21 @@
+# PyPI: maturin wraps the tpl3k binary in one wheel per platform, with no Python code, so that
+# `uvx tpl3k` or `pipx install tpl3k` runs it (`mise run maturin:build`, `maturin:publish`).
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "tpl3k"
+dynamic = ["version"] # Cargo.toml's
+description = "Generates projects from templates and keeps them up to date."
+readme = "README.md"
+license = "MIT"
+keywords = ["template", "scaffolding", "generator", "copier"]
+
+[project.urls]
+Repository = "https://github.com/pa-decarvalho/tpl3k"
+Changelog = "https://github.com/pa-decarvalho/tpl3k/blob/main/CHANGELOG.md"
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "crates/tpl3k/Cargo.toml"

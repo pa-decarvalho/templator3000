@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#MISE description="Python wheel of the tpl3k binary for $TARGET (default: this machine), in wheels/"
+# After cargo:build when both run: they share target/, and cargo:build packs the binary from there.
+#MISE wait_for=["cargo:build"]
+set -euo pipefail
+host=$(rustc -vV | sed -n 's/^host: //p')
+target=${TARGET:-$host}
+rustup target add "$target"
+# A static musl binary runs on any Linux: tagged for both pips, glibc's (manylinux) and musl's.
+compat=
+[[ $target == *linux-musl ]] && compat="--compatibility manylinux_2_17 musllinux_1_2"
+# shellcheck disable=SC2086 # $compat is several words, or none
+maturin build --release --locked --target "$target" --out wheels $compat
