@@ -61,12 +61,13 @@ jobs:
             dist/
             wheels/
 
-  # Apart from the builds: only this job can write to the repository.
-  publish:
+  # One job per registry, each with only the right it needs: only this one can write to the
+  # repository, and no crate build script runs here.
+  github:
     if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20 # cargo publish builds each crate
+    timeout-minutes: 10
     permissions:
       contents: write # gh release upload
     steps:
@@ -74,25 +75,49 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install: false # gh is on the runner
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true # dist/ and wheels/
-      # One step each (not `mise run publish`): a crates.io failure leaves the binaries uploaded.
       - run: mise run gh:publish
         env:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
+          MISE_TASK_RUN_AUTO_INSTALL: false # nothing to install
+
+  # After github: no crate on crates.io (permanent) for a release without its binaries.
+  cargo:
+    if: github.event_name != 'pull_request'
+    needs: [build, github]
+    runs-on: ubuntu-latest
+    # Required by the crates' trusted publishers: a token for crates.io only from this job.
+    environment: crates-io
+    timeout-minutes: 20 # cargo publish builds each crate
+    permissions:
+      contents: read # checkout
+      id-token: write # crates.io trusted publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: rust
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
       - run: mise run cargo:publish
         env:
           TAG: ${{ github.ref_name }}
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }} # until trusted publishing: #41
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }} # short-lived, from trusted publishing
 
-  # Its own job: only it can get a PyPI token (trusted publishing), not the crates' build scripts
-  # that cargo publish runs.
   pypi:
     if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
+    # Required by PyPI's trusted publisher: a token for PyPI only from this job, not from
+    # cargo's, where the crates' build scripts run.
+    environment: pypi
     timeout-minutes: 10
     permissions:
       contents: read # checkout
