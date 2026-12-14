@@ -81,7 +81,8 @@ pub fn outdated(manifest_path: &Path, git: Git, format: Format) -> Result<()> {
 }
 
 /// Moves the layer (every Git layer by default) to the newest version the manifest allows,
-/// or with `latest` to the newest release, written in the manifest; then syncs. Returns
+/// or with `latest` to the newest release, written in the manifest; then syncs it (every
+/// layer without `name`). Returns
 /// whether conflicts were written.
 pub fn upgrade(manifest_path: &Path, git: Git, name: Option<&str>, latest: bool) -> Result<bool> {
     let mut manifest = read_manifest(manifest_path)?;
@@ -124,7 +125,7 @@ pub fn upgrade(manifest_path: &Path, git: Git, name: Option<&str>, latest: bool)
             write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
         }
     }
-    let synced = sync::sync(manifest_path, false, false, git, None);
+    let synced = sync::sync(manifest_path, false, false, git, None, name);
     // A failed sync puts the manifest back, in line with the lock.
     if synced.is_err() && manifest.to_string() != before {
         write_atomic(manifest_path, before.as_bytes(), false)?;

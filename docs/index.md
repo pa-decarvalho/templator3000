@@ -11,8 +11,8 @@ An alternative to [Copier](https://copier.readthedocs.io/), in one binary,
 with no Python to install.
 
 !!! note "Early days"
-    One template per project for now; several layers, stacked on one
-    project, come with
+    Several templates can be stacked on one project, as layers; shared
+    variables between them, `append` and `deep-merge` are coming with
     [#10](https://github.com/pa-decarvalho/tpl3k/issues/10).
 
 ## Install

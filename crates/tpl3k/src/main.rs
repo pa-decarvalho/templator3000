@@ -127,7 +127,7 @@ fn run(cli: Cli) -> Result<u8> {
             if src.is_none() {
                 return Ok(0);
             }
-            let written = sync::sync(manifest, false, false, git, None).map_err(|e| {
+            let written = sync::sync(manifest, false, false, git, None, None).map_err(|e| {
                 let path = manifest.display();
                 e.wrap_err(format!("{path} was created: fix it, then run `tpl3k sync`"))
             })?;
@@ -144,11 +144,9 @@ fn run(cli: Cli) -> Result<u8> {
             layer,
             restore,
         } => {
-            if layer.is_some() {
-                bail!("sync --layer is not implemented yet (#10)");
-            }
             let restore = restore.as_deref().map(project_path);
-            sync::sync(manifest, dry_run, no_input, git, restore.as_deref()).map(conflicts)
+            let (restore, layer) = (restore.as_deref(), layer.as_deref());
+            sync::sync(manifest, dry_run, no_input, git, restore, layer).map(conflicts)
         }
         Command::Status => inspect::status(manifest, cli.format).map(|()| 0),
         Command::Diff { path } => {

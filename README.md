@@ -25,7 +25,7 @@ files you have edited since: your edits stay, conflicts are marked like Git's.
 An alternative to [Copier](https://copier.readthedocs.io/), in one binary,
 with no Python to install.
 
-Early days: one template per project for now (several layers: [#10](https://github.com/pa-decarvalho/tpl3k/issues/10)).
+Several templates can be stacked on one project, as layers; shared variables between them, `append` and `deep-merge` are coming ([#10](https://github.com/pa-decarvalho/tpl3k/issues/10)).
 
 ## Install
 
@@ -80,7 +80,7 @@ conflict is open.
 | Command | What it does |
 | --- | --- |
 | `init [<src>]` | Create `.tpl3k/project.toml`; with a template, ask its questions, then sync |
-| `sync` | Bring the project in line with the manifest. `--dry-run`, `--no-input` |
+| `sync` | Bring the project in line with the manifest. `--dry-run`, `--no-input`, `--layer <name>` |
 | `diff [<path>]` | Show what a sync would change |
 | `status` | Each generated file: unchanged, changed, deleted or in conflict |
 | `resolve <path>` | Mark a conflict as resolved |
@@ -91,8 +91,8 @@ conflict is open.
 
 `--format json` for `status`, `outdated` and `check`; `--offline` never
 fetches. Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift
-or an open conflict (`check`). Coming: `add`, `remove` and `set` with several
-layers ([#10](https://github.com/pa-decarvalho/tpl3k/issues/10)), `init --adopt` for an existing project ([#11](https://github.com/pa-decarvalho/tpl3k/issues/11)).
+or an open conflict (`check`). Coming: `add`, `remove` and `set`
+([#72](https://github.com/pa-decarvalho/tpl3k/issues/72)), `init --adopt` for an existing project ([#11](https://github.com/pa-decarvalho/tpl3k/issues/11)).
 
 ## The project manifest
 
