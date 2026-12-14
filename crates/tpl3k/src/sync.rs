@@ -124,12 +124,14 @@ pub fn prepare(
     let mut rendered = Vec::new();
     for layer in layers {
         let locked = old.layers.iter().find(|l| l.name == layer.name());
+        // `upgrade <name>` moves that layer only.
+        let upgrade = git.upgrade && only.is_none_or(|n| n == layer.name());
         let (version, commit, (spec, files)) = if is_git(&layer.src) {
             let repo = git.repo(&root, &layer.src)?;
             // The lock pins the revision; only a change in the manifest or `upgrade`
             // moves it.
             let (version, commit) =
-                match locked.filter(|l| !git.upgrade && resolve::still_locked(layer, l)) {
+                match locked.filter(|l| !upgrade && resolve::still_locked(layer, l)) {
                     Some(l) => {
                         let commit = l.commit.clone().expect("still_locked");
                         if !repo.has(&commit) {

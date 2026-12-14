@@ -99,8 +99,9 @@ pub fn plan(
     old: &Lock,
     inputs: Inputs,
 ) -> Result<Plan, Error> {
-    let composed = compose(&targets, &compile(rules, |r| r.owner.as_deref())?)?;
+    let owners = compile(rules, |r| r.owner.as_deref())?;
     let rules = compile(rules, |r| r.strategy)?;
+    let composed = compose(&targets, &owners, &rules)?;
     let mut actions = Vec::new();
     let mut restored = false;
     let mut files = BTreeMap::new();
@@ -464,6 +465,7 @@ fn compile<'r, T>(
 fn compose(
     targets: &[Target],
     owners: &[(&str, GlobMatcher, &str)],
+    rules: &[(&str, GlobMatcher, Strategy)],
 ) -> Result<BTreeMap<String, usize>, Error> {
     let name = |i: usize| targets[i].layer.name.clone();
     let owner_error = |glob: &str, owner: &str, reason| Error::Owner {
@@ -495,6 +497,8 @@ fn compose(
                     .copied()
                     .find(|&i| targets[i].layer.name == *owner)
                     .ok_or_else(|| owner_error(glob, owner, format!("it does not render {path}"))),
+                // Ignored by the project: nobody writes it.
+                _ if strategy(rules, None, path, "") == Strategy::Ignore => Ok(layers[0]),
                 _ if layers.len() > 1 => Err(Error::LayerCollision {
                     path: path.clone(),
                     first: name(layers[0]),
@@ -928,6 +932,11 @@ mod tests {
             let err = sync(&mut w, bad).unwrap_err();
             assert!(matches!(err, Error::Owner { .. }), "{err}");
         }
+
+        // A path the project ignores is no collision.
+        let p = sync(&mut w, "[files.shared]\nstrategy = \"ignore\"\n").unwrap();
+        assert_eq!(kinds(&p), ["write a", "write b"]);
+        w = World::default();
 
         // A glob settles only the paths several layers render.
         let p = sync(&mut w, "[files.\"*\"]\nowner = \"py\"\n").unwrap();
