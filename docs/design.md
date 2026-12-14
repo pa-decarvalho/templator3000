@@ -166,7 +166,7 @@ The project is templator3000; its command, and the crate that holds it, is
 `tpl3k`.
 
 - Everything people type is `tpl3k`: the command, the crates, the PyPI
-  package and the repository (`pa-decarvalho/tpl3k`, renamed from
+  package (#34) and the repository (`pa-decarvalho/tpl3k`, renamed from
   `templator3000` in #50, before the trusted publishers that name it).
   templator3000 is the name shown: the banner, the title.
 
