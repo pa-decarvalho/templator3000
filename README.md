@@ -81,6 +81,9 @@ conflict is open.
 | --- | --- |
 | `init [<src>]` | Create `.tpl3k/project.toml`; with a template, ask its questions, then sync |
 | `sync` | Bring the project in line with the manifest. `--dry-run`, `--no-input`, `--layer <name>` |
+| `add <src>` | Add a layer (`--name`, `--version`; a Git release gets `^X.Y.Z`), ask its questions, then sync |
+| `remove <name>` | Remove a layer, then sync: its unchanged files are deleted, the changed ones kept |
+| `set <layer>.<key>=<value>` | Change an answer (`vars.<key>` for `[vars]`), then sync; the value is TOML, else text |
 | `diff [<path>]` | Show what a sync would change |
 | `status` | Each generated file: unchanged, changed, deleted or in conflict |
 | `resolve <path>` | Mark a conflict as resolved |
@@ -91,8 +94,7 @@ conflict is open.
 
 `--format json` for `status`, `outdated` and `check`; `--offline` never
 fetches. Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift
-or an open conflict (`check`). Coming: `add`, `remove` and `set`
-([#72](https://github.com/pa-decarvalho/tpl3k/issues/72)), `init --adopt` for an existing project ([#11](https://github.com/pa-decarvalho/tpl3k/issues/11)).
+or an open conflict (`check`). Coming: `init --adopt` for an existing project ([#11](https://github.com/pa-decarvalho/tpl3k/issues/11)).
 
 ## The project manifest
 

@@ -273,6 +273,12 @@ A template is described by `.tpl3k/template.toml`, not YAML.
   everything else are kept, checked by a round-trip test.
 - Printing a block to paste was rejected: `add` asks the template's questions
   anyway, and copying answers by hand is error-prone.
+- `add`, `remove` and `set` (#72) edit the manifest, then sync, as `upgrade`
+  does; a failed sync puts the manifest back, so it never names a layer the
+  lock does not have. `remove` deletes the unchanged files through the sync.
+  `set`'s value is read as TOML (`true`, `3`, `["a"]`), else as text; a float
+  stays text, since no question takes one and `3.13` is a choice. No
+  `--no-sync` until someone asks.
 
 ### Two layers on one file: the project names its owner (#67)
 

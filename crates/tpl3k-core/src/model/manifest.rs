@@ -153,6 +153,62 @@ impl ManifestFile {
             .insert(key.to_owned(), value.clone());
     }
 
+    /// Appends a layer, as `tpl3k add` does; a name already taken is an error.
+    pub fn add_layer(
+        &mut self,
+        src: &str,
+        name: Option<&str>,
+        version: Option<&str>,
+    ) -> Result<(), Error> {
+        use toml_edit::{Item, Value, value};
+        let mut layer = toml_edit::Table::new();
+        layer.insert("src", value(src));
+        if let Some(name) = name {
+            layer.insert("name", value(name));
+        }
+        if let Some(version) = version {
+            layer.insert("version", value(version));
+        }
+        match self.doc.get_mut("layers") {
+            None => {
+                let mut layers = toml_edit::ArrayOfTables::new();
+                layers.push(layer);
+                self.doc.insert("layers", Item::ArrayOfTables(layers));
+            }
+            Some(Item::ArrayOfTables(layers)) => layers.push(layer),
+            Some(Item::Value(Value::Array(layers))) => layers.push(layer.into_inline_table()),
+            Some(_) => unreachable!("parsed as a list of layers"),
+        }
+        // Parsed again: the new layer is checked as any other.
+        *self = Self::parse(&self.doc.to_string())?;
+        Ok(())
+    }
+
+    /// Removes the layer at `index`, its answers with it.
+    pub fn remove_layer(&mut self, index: usize) {
+        use toml_edit::{Item, Value};
+        match &mut self.doc["layers"] {
+            Item::ArrayOfTables(layers) => {
+                layers.remove(index);
+            }
+            Item::Value(Value::Array(layers)) => {
+                layers.remove(index);
+            }
+            _ => unreachable!("parsed as a list of layers"),
+        }
+        self.manifest.layers.remove(index);
+    }
+
+    /// Sets a value of `[vars]`, the rest untouched.
+    pub fn set_var(&mut self, key: &str, value: &toml::Value) {
+        let edited: toml_edit::Value = value.to_string().parse().expect("a TOML value");
+        let vars = self.doc.entry("vars").or_insert(toml_edit::table());
+        vars.as_table_like_mut()
+            .expect("[vars] is a table")
+            .insert(key, toml_edit::value(edited));
+        self.manifest.vars.insert(key.to_owned(), value.clone());
+    }
+
     /// The layer's table: `[[layers]]`, or an inline `layers = [{ ... }]` (`true`), whose
     /// new keys must stay inline.
     fn layer_mut(&mut self, index: usize) -> (&mut dyn toml_edit::TableLike, bool) {
@@ -297,6 +353,45 @@ strategy = "ignore"
             again.manifest().layers[1].answers["z"].as_integer(),
             Some(3)
         );
+    }
+
+    #[test]
+    fn add_remove_and_vars_keep_the_rest() {
+        let text = "# mine\n[vars]\nx = 1 # kept\n\n[[layers]]\nsrc = \"../a\"\n";
+        let mut m = ManifestFile::parse(text).unwrap();
+        m.add_layer("../b", Some("bee"), Some("^1")).unwrap();
+        m.set_var("y", &toml::Value::from("z"));
+        let out = m.to_string();
+        assert!(
+            out.starts_with("# mine\n[vars]\nx = 1 # kept\ny = \"z\"\n"),
+            "{out}"
+        );
+        assert!(
+            out.ends_with("[[layers]]\nsrc = \"../b\"\nname = \"bee\"\nversion = \"^1\"\n"),
+            "{out}"
+        );
+        let names: Vec<_> = m.manifest().layers.iter().map(Layer::name).collect();
+        assert_eq!(names, ["a", "bee"]);
+        // A name taken: refused.
+        assert!(matches!(
+            m.add_layer("x/a", None, None),
+            Err(Error::DuplicateLayer(_))
+        ));
+        m.remove_layer(0);
+        let reparsed = ManifestFile::parse(&m.to_string()).unwrap();
+        assert_eq!(reparsed.manifest().layers[0].name(), "bee");
+        assert!(!m.to_string().contains("../a"));
+
+        // Inline layers stay inline; no layers yet: [[layers]].
+        let mut m = ManifestFile::parse("layers = [{ src = \"../a\" }]\n").unwrap();
+        m.add_layer("../b", None, None).unwrap();
+        assert_eq!(
+            m.to_string(),
+            "layers = [{ src = \"../a\" }, { src = \"../b\" }]\n"
+        );
+        let mut m = ManifestFile::new(None);
+        m.add_layer("../b", None, None).unwrap();
+        assert!(m.to_string().ends_with("\n[[layers]]\nsrc = \"../b\"\n"));
     }
 
     #[test]

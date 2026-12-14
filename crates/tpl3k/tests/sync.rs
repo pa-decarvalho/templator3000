@@ -210,3 +210,41 @@ fn several_layers() {
     assert!(read(d, ".gitlab-ci.yml").starts_with("test:"), "{out}");
     assert_eq!(tpl3k(d, &["sync"]), "Up to date.\n");
 }
+
+#[test]
+fn add_set_and_remove() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    tpl3k(d, &["init", FIXTURE]);
+    fs::create_dir_all(d.join("ci/files")).unwrap();
+    fs::create_dir_all(d.join("ci/.tpl3k")).unwrap();
+    let spec =
+        "[template]\nname = \"ci\"\n[questions.stage]\ntype = \"string\"\ndefault = \"test\"\n";
+    fs::write(d.join("ci/.tpl3k/template.toml"), spec).unwrap();
+    fs::write(d.join("ci/files/ci.txt.j2"), "{{ stage }}\n").unwrap();
+
+    let out = tpl3k(d, &["add", "ci"]);
+    assert!(out.contains("write     ci.txt"), "{out}");
+    assert_eq!(read(d, "ci.txt"), "test\n");
+    assert!(read(d, ".tpl3k/project.toml").contains("src = \"ci\""));
+
+    tpl3k(d, &["set", "ci.stage=deploy"]);
+    assert_eq!(read(d, "ci.txt"), "deploy\n");
+    // 3.13 is a choice's text, not a float.
+    tpl3k(d, &["set", "python.python_version=3.13"]);
+    assert!(read(d, "pyproject.toml").contains(">=3.13"));
+    tpl3k(d, &["set", "vars.project_name=other-app"]);
+    assert!(d.join("src/other_app/__init__.py").exists());
+
+    // Refused: the manifest is left as it was.
+    let manifest = read(d, ".tpl3k/project.toml");
+    tpl3k_code(d, &["set", "python.python_version=2.7"], 1);
+    tpl3k_code(d, &["set", "nope.x=1"], 1);
+    tpl3k_code(d, &["add", "ci"], 1);
+    assert_eq!(read(d, ".tpl3k/project.toml"), manifest);
+
+    let out = tpl3k(d, &["remove", "ci"]);
+    assert!(out.contains("delete    ci.txt"), "{out}");
+    assert!(!read(d, ".tpl3k/project.toml").contains("src = \"ci\""));
+    tpl3k_code(d, &["remove", "ci"], 1);
+}
