@@ -1,6 +1,7 @@
 """templator3000's pixel art, drawn pixel by pixel (#46): the robot, the sun, the favicon, the sticker, the banner.
 
-Redraw them with `python3 docs/assets/draw.py` (needs Pillow); each image is written next to this file.
+Redraw them with `python3 docs/assets/draw.py` (needs Pillow, checked with 12; an older one may blur the
+small sizes of favicon.ico); each image is written next to this file.
 """
 import math
 import random
@@ -57,7 +58,7 @@ HALF = [
     ".kdssskasskkkkkk", ".kdssskassknonnt", ".kdssskassknnnnn", ".kdssskassknmmmm",
     ".kdssskasskkkkkk", ".kpookkassssssss", "..kkk.kddddddddd", "......kkkkkkkkkk",
 ]
-SHADE = {"a": "d", "s": "s", "h": "y"}
+SHADE = {"a": "d", "h": "y"}
 robot = from_rows([h + "".join(SHADE.get(c, c) for c in reversed(h)) for h in HALF])
 save(robot, "robot", 8)
 
