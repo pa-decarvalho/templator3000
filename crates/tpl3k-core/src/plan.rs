@@ -128,24 +128,32 @@ pub fn plan(
             continue;
         }
         // append: each layer's block, in the manifest's order.
-        let parts: Vec<(&str, &[u8])> = match strategy {
-            Strategy::Append => layers
-                .iter()
-                .map(|&i| {
-                    (
-                        targets[i].layer.name.as_str(),
-                        targets[i].tree[path].content.as_slice(),
-                    )
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
+        let mut parts: Vec<(&str, String)> = Vec::new();
+        if strategy == Strategy::Append {
+            let locked = old.files.get(path).and_then(|b| inputs.bases.get(&b.hash));
+            let locked = locked
+                .and_then(|b| split_blocks(&lf(b)))
+                .unwrap_or_default();
+            for &i in layers {
+                let name = targets[i].layer.name.as_str();
+                // `sync --layer`: the other layers' blocks stay as locked.
+                let kept = inputs
+                    .layer
+                    .filter(|l| *l != name)
+                    .and_then(|_| block(&locked, name));
+                let text = match kept {
+                    Some(text) => text.to_owned(),
+                    None => append_text(path, name, &targets[i].tree[path].content)?,
+                };
+                parts.push((name, text));
+            }
+        }
         let blocks;
         let entry = if strategy == Strategy::Append {
             blocks = FileEntry {
                 content: parts
                     .iter()
-                    .flat_map(|(n, c)| wrap(n, &lf(c)).into_bytes())
+                    .flat_map(|(n, c)| wrap(n, c).into_bytes())
                     .collect(),
                 ..rendered.clone()
             };
@@ -325,6 +333,23 @@ pub fn plan(
         if ignored || base.strategy == Strategy::CreateOnly {
             continue;
         }
+        // append: the unchanged blocks go, the user's lines stay.
+        if base.strategy == Strategy::Append
+            && hash(content) != base.hash
+            && let Some(locked) = inputs.bases.get(&base.hash)
+        {
+            let none = FileEntry {
+                content: Vec::new(),
+                executable: base.executable,
+                source: base.source.clone(),
+            };
+            if let (action @ Action::Merge { .. }, false, _) =
+                merge_append(path, locked, content, &none, &[])
+            {
+                actions.push(action);
+                continue;
+            }
+        }
         if hash(content) == base.hash {
             actions.push(Action::Delete { path: path.clone() });
         } else {
@@ -380,9 +405,33 @@ fn wrap(name: &str, inner: &str) -> String {
     } else {
         "\n"
     };
-    format!(
-        "# >>> tpl3k:{name} (managed, do not edit inside)\n{inner}{newline}# <<< tpl3k:{name}\n"
-    )
+    format!("# >>> tpl3k:{name}{MANAGED}\n{inner}{newline}# <<< tpl3k:{name}\n")
+}
+
+const MANAGED: &str = " (managed, do not edit inside)";
+
+/// A layer's rendering of an append file, as text: UTF-8, without markers of its own.
+fn append_text(path: &str, layer: &str, content: &[u8]) -> Result<String, Error> {
+    let text = std::str::from_utf8(content).map_err(|_| {
+        Error::InvalidTemplate(format!(
+            "{path} (layer {layer:?}): an append file must be UTF-8"
+        ))
+    })?;
+    let marker = |l: &str| l.starts_with("# >>> tpl3k:") || l.starts_with("# <<< tpl3k:");
+    if text.lines().any(marker) {
+        return Err(Error::InvalidTemplate(format!(
+            "{path} (layer {layer:?}): a line starts like a tpl3k block marker"
+        )));
+    }
+    Ok(text.replace("\r\n", "\n"))
+}
+
+/// The inside of `name`'s block among `parts`.
+fn block<'a>(parts: &'a [Segment], name: &str) -> Option<&'a str> {
+    parts.iter().find_map(|p| match p {
+        Segment::Block(n, inner) if n == name => Some(inner.as_str()),
+        _ => None,
+    })
 }
 
 /// A part of an append file: the user's lines, or a layer's block (its name, its inside).
@@ -399,7 +448,7 @@ fn split_blocks(text: &str) -> Option<Vec<Segment>> {
     for line in text.split_inclusive('\n') {
         let bare = line.trim_end();
         if let Some(rest) = bare.strip_prefix("# >>> tpl3k:") {
-            let name = rest.split(' ').next().unwrap_or_default().to_owned();
+            let name = rest.strip_suffix(MANAGED).unwrap_or(rest).to_owned();
             if open.is_some() || !seen.insert(name.clone()) {
                 return None;
             }
@@ -442,24 +491,17 @@ fn merge_append(
     base: &[u8],
     local: &[u8],
     target: &FileEntry,
-    blocks: &[(&str, &[u8])],
+    blocks: &[(&str, String)],
 ) -> (Action, bool, bool) {
-    let Some(parts) = split_blocks(&lf(local)) else {
-        let action = Action::Conflict {
-            path: path.to_owned(),
-            content: local.to_vec(),
-            executable: target.executable,
-            reason: MARKERS,
-        };
-        return (action, true, false);
-    };
     let based = split_blocks(&lf(base)).unwrap_or_default();
-    let base_of = |name: &str| {
-        based.iter().find_map(|p| match p {
-            Segment::Block(n, inner) if n == name => Some(inner.as_str()),
-            _ => None,
-        })
-    };
+    // Merged before (the template moved the file to append): the whole file, once.
+    if !base.is_empty() && !based.iter().any(|p| matches!(p, Segment::Block(..))) {
+        let (action, conflict) = merge(path, base, local, target);
+        return (action, conflict, false);
+    }
+    let base_of = |name: &str| block(&based, name);
+    let parsed = split_blocks(&lf(local));
+    let parts = parsed.as_deref().unwrap_or_default();
     let present: Vec<&str> = parts
         .iter()
         .filter_map(|p| match p {
@@ -467,9 +509,22 @@ fn merge_append(
             Segment::Text(_) => None,
         })
         .collect();
+    // A marker broken, or the block of a layer still here deleted: never undone silently.
+    let deleted = blocks
+        .iter()
+        .any(|(n, _)| !present.contains(n) && base_of(n).is_some());
+    if parsed.is_none() || deleted {
+        let action = Action::Conflict {
+            path: path.to_owned(),
+            content: local.to_vec(),
+            executable: target.executable,
+            reason: MARKERS,
+        };
+        return (action, true, false);
+    }
     let added = |out: &mut String| {
         for (name, content) in blocks.iter().filter(|(n, _)| !present.contains(n)) {
-            out.push_str(&wrap(name, &lf(content)));
+            out.push_str(&wrap(name, content));
         }
     };
     let last = parts.iter().rposition(|p| matches!(p, Segment::Block(..)));
@@ -479,7 +534,7 @@ fn merge_append(
             Segment::Text(text) => out.push_str(text),
             Segment::Block(name, mine) => match blocks.iter().find(|(n, _)| n == name) {
                 Some((_, theirs)) => {
-                    let theirs = lf(theirs);
+                    let theirs = theirs.clone();
                     let old = base_of(name);
                     let inner = if old == Some(mine) || *mine == theirs {
                         theirs
@@ -503,6 +558,8 @@ fn merge_append(
                     out.push_str(&wrap(name, &inner));
                 }
                 None if base_of(name) == Some(mine) => {}
+                // Kept at an earlier sync: the user's now.
+                None if base_of(name).is_none() => out.push_str(&wrap(name, mine)),
                 None => {
                     kept = true;
                     out.push_str(&wrap(name, mine));
@@ -676,6 +733,9 @@ pub fn resolve(
     if String::from_utf8_lossy(local).lines().any(marker) {
         return fail("conflict markers are still in the file");
     }
+    if file.strategy == Strategy::Append && !blocks_whole(local, &file.owners) {
+        return fail(MARKERS);
+    }
     if new_file_left {
         return fail("the template's version (.tpl3k-new) is still there: delete it once used");
     }
@@ -814,10 +874,6 @@ mod tests {
                 (p.to_string(), entry)
             })
             .collect()
-    }
-
-    fn rules_of(text: &str) -> IndexMap<String, FileRule> {
-        rules(text)
     }
 
     fn rules(text: &str) -> IndexMap<String, FileRule> {
@@ -1318,6 +1374,80 @@ mod tests {
     }
 
     #[test]
+    fn append_edge_cases() {
+        let s = spec("[files.g]\nstrategy = \"append\"\n");
+        let r = IndexMap::new();
+        let (a1, a2) = (tree(&[("g", "a\n")]), tree(&[("g", "a2\n")]));
+        let b1 = tree(&[("g", "b\n")]);
+
+        // A name with a space; `--layer my b` leaves base's block as locked.
+        let mut w = World::default();
+        let both = [("base", &a1), ("my b", &b1)];
+        w.sync_layers(&s, &both, &r, None, None).unwrap();
+        assert!(
+            w.sync_layers(&s, &both, &r, None, None)
+                .unwrap()
+                .actions
+                .is_empty()
+        );
+        let p = w
+            .sync_layers(&s, &[("base", &a2), ("my b", &b1)], &r, None, Some("my b"))
+            .unwrap();
+        assert!(p.actions.is_empty(), "{:?}", kinds(&p));
+
+        // A block of a layer still here deleted: a conflict, even when its template changed;
+        // `resolve` refuses until the block is back.
+        let only_b = w
+            .text("g")
+            .lines()
+            .skip(3)
+            .map(|l| format!("{l}\n"))
+            .collect::<String>();
+        w.set("g", &only_b);
+        let p = w
+            .sync_layers(&s, &[("base", &a2), ("my b", &b1)], &r, None, None)
+            .unwrap();
+        assert_eq!(kinds(&p), ["conflict g"]);
+        assert_eq!(w.text("g"), only_b);
+        let err = resolve(&mut w.lock, "g", Some(only_b.as_bytes()), false).unwrap_err();
+        assert!(matches!(err, Error::CannotResolve { .. }), "{err}");
+
+        // The last layer stops rendering it: its unchanged block goes, the user's line stays.
+        let mut w = World::default();
+        w.sync_layers(&s, &[("base", &a1)], &r, None, None).unwrap();
+        let text = format!("{}local\n", w.text("g"));
+        w.set("g", &text);
+        let p = w
+            .sync_layers(&s, &[("base", &tree(&[]))], &r, None, None)
+            .unwrap();
+        assert_eq!(kinds(&p), ["merge g"]);
+        assert_eq!(w.text("g"), "local\n");
+        assert!(!w.lock.files.contains_key("g"));
+
+        // A file merged before, moved to append: merged once as a whole, no line twice.
+        let mut w = World::default();
+        w.sync(&spec(""), &a1, &r);
+        w.set("g", "a\nlocal\n");
+        w.sync_layers(&s, &[("base", &a1)], &r, None, None).unwrap();
+        let text = w.text("g");
+        assert_eq!(text.matches("a\n").count(), 1, "{text}");
+        assert!(text.contains("local\n"), "{text}");
+
+        // A template's own marker line, or bytes that are not UTF-8: refused.
+        let mut w = World::default();
+        for bad in [tree(&[("g", "# <<< tpl3k:x\n")]), {
+            let mut t = tree(&[("g", "")]);
+            t.get_mut("g").unwrap().content = vec![0xff];
+            t
+        }] {
+            let err = w
+                .sync_layers(&s, &[("base", &bad)], &r, None, None)
+                .unwrap_err();
+            assert!(matches!(err, Error::InvalidTemplate(_)), "{err}");
+        }
+    }
+
+    #[test]
     fn layers_must_agree_on_a_shared_strategy() {
         let (append, merge) = (spec("[files.f]\nstrategy = \"append\"\n"), spec(""));
         let f = tree(&[("f", "x\n")]);
@@ -1334,7 +1464,7 @@ mod tests {
             tree: &f,
         };
         let empty = BTreeMap::new();
-        let run = |rules: &str| {
+        let run = |text: &str| {
             let inputs = Inputs {
                 local: &empty,
                 bases: &empty,
@@ -1342,7 +1472,7 @@ mod tests {
                 layer: None,
             };
             let targets = vec![target("a", &append), target("b", &merge)];
-            plan(targets, &rules_of(rules), &Lock::default(), inputs)
+            plan(targets, &rules(text), &Lock::default(), inputs)
         };
         let err = run("").unwrap_err();
         assert!(matches!(err, Error::StrategyMismatch { .. }), "{err}");
