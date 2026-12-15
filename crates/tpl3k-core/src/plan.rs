@@ -93,6 +93,8 @@ pub struct Plan {
     /// The files composed from several blocks (`append`): not in any layer's rendering, yet
     /// the bases of the next sync, for the cache.
     pub composed: Vec<Vec<u8>>,
+    /// The files whose path an answer changed, new path to old one.
+    pub moved: BTreeMap<String, String>,
 }
 
 impl Plan {
@@ -104,13 +106,9 @@ impl Plan {
 }
 
 impl Plan {
-    /// Where the local file of `path` is before the sync: elsewhere when it moves.
+    /// The path of this file at the last sync: another one when an answer changed it.
     pub fn moved_from<'a>(&'a self, path: &'a str) -> &'a str {
-        let from = self.actions.iter().find_map(|a| match a {
-            Action::Move { from, path: p } if p == path => Some(from.as_str()),
-            _ => None,
-        });
-        from.unwrap_or(path)
+        self.moved.get(path).map_or(path, String::as_str)
     }
 }
 
@@ -490,6 +488,7 @@ pub fn plan(
             files,
         },
         composed: composed_files,
+        moved,
     })
 }
 
@@ -532,10 +531,10 @@ fn moves(
         let file = &old.files[*from];
         let follows = match (inputs.local.get(*from), inputs.local.get(path)) {
             (Some(mine), None) => {
-                // A binary conflict has its `.tpl3k-new` next to it: to resolve there.
-                let binary_open = file.conflict && std::str::from_utf8(mine).is_err();
+                // Open without markers: a `.tpl3k-new` may be next to it, to resolve there.
+                let no_markers = file.strategy != Strategy::Append && !has_markers(mine);
                 let changed = hash(mine) != file.hash || file.strategy == Strategy::CreateOnly;
-                changed && !binary_open
+                changed && !(file.conflict && no_markers)
             }
             // One file seen under both names: macOS and Windows ignore the case.
             (Some(mine), Some(there)) => {
@@ -543,13 +542,23 @@ fn moves(
             }
             // Deleted: it stays so. Already at the new path: moved by the user.
             (None, None) => true,
-            (None, Some(_)) => !file.deleted,
+            (None, Some(there)) => {
+                let base = inputs.bases.get(&file.hash);
+                !file.deleted && base.is_some_and(|b| related(b, there))
+            }
         };
         if follows {
             moves.insert(path.clone(), (*from).clone());
         }
     }
     moves
+}
+
+/// Whether `file` can come from `base`: the same, or a line in common.
+fn related(base: &[u8], file: &[u8]) -> bool {
+    let (base, text) = (lf(base), lf(file));
+    let lines: BTreeSet<&str> = base.lines().filter(|l| !l.trim().is_empty()).collect();
+    base == text || text.lines().any(|l| lines.contains(l))
 }
 
 /// A layer's block of an append file, between its markers (docs/design.md, #68).
@@ -1319,6 +1328,16 @@ mod tests {
         w.set("new", &mine);
         assert_eq!(w.sync(&s, &at("new", v2), &r), ["merge new"]);
         assert_eq!(w.text("new"), format!("{v2}mine\n"));
+
+        // The user's own file there, nothing in common: shown, not taken for the moved one.
+        let mut w = start(None);
+        w.set("new", "other\n");
+        assert_eq!(w.sync(&s, &at("new", v1), &r), ["conflict new"]);
+
+        // A conflict without markers (a binary, its `.tpl3k-new` next to it): not moved.
+        let mut w = start(Some("text now\n"));
+        w.lock.files.get_mut("old").unwrap().conflict = true;
+        assert_eq!(w.sync(&s, &at("new", v1), &r), ["write new", "skip old"]);
 
         // Another file there: never replaced, the old one kept.
         let mut w = start(Some(&mine));

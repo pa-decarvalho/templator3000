@@ -406,6 +406,33 @@ fn print(plan: &Plan) {
     }
 }
 
+fn move_file(root: &Path, from: &str, to: &str) -> std::io::Result<()> {
+    let (old, new) = (root.join(from), root.join(to));
+    fs::create_dir_all(new.parent().unwrap_or(root))?;
+    if from.to_lowercase() == to.to_lowercase() {
+        // macOS and Windows find a folder whatever its case, and keep the one it has: each
+        // is renamed. Where they are two folders, this fails and the file moves below.
+        let mut dir = root.to_path_buf();
+        for (a, b) in from.split('/').zip(to.split('/')) {
+            if a != b {
+                let _ = fs::rename(dir.join(a), dir.join(b));
+            }
+            dir.push(b);
+        }
+        return if old.exists() {
+            fs::rename(old, new)
+        } else {
+            Ok(())
+        };
+    }
+    if old.is_symlink() {
+        // A relative link would point elsewhere from its new folder: its content goes.
+        fs::copy(&old, &new)?;
+        return fs::remove_file(old);
+    }
+    fs::rename(old, new)
+}
+
 /// Folders left empty by a file that is gone go too.
 fn remove_empty_parents(root: &Path, file: &Path) {
     let mut dir = file.parent();
@@ -450,14 +477,10 @@ fn apply(root: &Path, plan: &Plan) -> Result<()> {
                 remove_empty_parents(root, &file);
             }
             Action::Move { from, path } => {
-                let (from, to) = (root.join(from), root.join(path));
-                fs::create_dir_all(to.parent().unwrap_or(root))
-                    .and_then(|()| fs::rename(&from, &to))
+                move_file(root, from, path)
                     .into_diagnostic()
-                    .wrap_err_with(|| {
-                        format!("cannot move {} to {}", from.display(), to.display())
-                    })?;
-                remove_empty_parents(root, &from);
+                    .wrap_err_with(|| format!("cannot move {from} to {path}"))?;
+                remove_empty_parents(root, &root.join(from));
             }
             Action::Skip { .. } | Action::StillOpen { .. } => {}
         }

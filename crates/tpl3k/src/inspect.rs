@@ -60,11 +60,19 @@ pub fn diff(manifest: &Path, git: Git, path: Option<&str>) -> Result<()> {
             Action::Skip { .. } | Action::StillOpen { .. } => continue,
         };
         // A binary conflict writes `<path>.tpl3k-new`: asked for `<path>`, it is shown too.
-        let shown = |wanted: &str| p == wanted || *p == format!("{wanted}.tpl3k-new");
+        // A moved file answers to both its paths.
+        let from = prepared.plan.moved_from(p);
+        let shown =
+            |wanted: &str| p == wanted || from == wanted || *p == format!("{wanted}.tpl3k-new");
         if path.is_some_and(|wanted| !shown(wanted)) {
             continue;
         }
-        let from = prepared.plan.moved_from(p);
+        // Not at the old path: already moved by the user.
+        let from = if prepared.local.contains_key(from) {
+            from
+        } else {
+            p
+        };
         let old = prepared.local.get(from).unwrap_or(&empty);
         match (std::str::from_utf8(old), std::str::from_utf8(new)) {
             (Ok(old), Ok(new)) => {
