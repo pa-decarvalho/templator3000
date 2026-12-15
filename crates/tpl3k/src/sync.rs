@@ -281,13 +281,15 @@ pub fn prepare(
     };
     let plan = plan::plan(targets, &manifest.manifest().files, &old, inputs)?;
     for action in &plan.actions {
-        if let Action::Conflict { path, .. } = action
+        // The same content as the local file: a broken marker, nothing merged.
+        if let Action::Conflict { path, content, .. } | Action::Merge { path, content, .. } = action
+            && local.get(path) != Some(content)
             && let Some(file) = old.files.get(path)
             && !bases.contains_key(&file.hash)
         {
             eprintln!(
                 "warning: {path}: its last version is not in {CACHE} and cannot be rebuilt: \
-                 every difference is a conflict"
+                 merged without it, check the result"
             );
         }
     }
