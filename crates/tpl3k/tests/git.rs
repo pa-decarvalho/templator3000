@@ -381,13 +381,13 @@ fn base_python_and_ci() {
 /// Another folder than `template/`, and a release without it: never an empty template, which
 /// would delete the project's files.
 #[test]
-fn subdirectory() {
+fn folder() {
     let dir = tempfile::tempdir().unwrap();
     let (repo, project) = (&dir.path().join("tpl"), &dir.path().join("project"));
     fs::create_dir_all(repo.join(".tpl3k")).unwrap();
     fs::create_dir_all(repo.join("src/skeleton")).unwrap();
     fs::create_dir(project).unwrap();
-    let spec = "[template]\nname = \"t\"\nsubdirectory = \"src/skeleton\"\n";
+    let spec = "[template]\nname = \"t\"\nfolder = \"src/skeleton\"\n";
     fs::write(repo.join(".tpl3k/template.toml"), spec).unwrap();
     fs::write(repo.join("src/skeleton/a"), "1\n").unwrap();
     fs::write(repo.join("README.md"), "the template's own\n").unwrap();

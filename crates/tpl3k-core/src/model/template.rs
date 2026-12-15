@@ -33,11 +33,11 @@ pub struct TemplateInfo {
     pub name: String,
     pub min_tool_version: Option<String>,
     /// The folder of the template that holds what it generates.
-    #[serde(default = "default_subdirectory")]
-    pub subdirectory: String,
+    #[serde(default = "default_folder")]
+    pub folder: String,
 }
 
-fn default_subdirectory() -> String {
+fn default_folder() -> String {
     "template".to_owned()
 }
 
@@ -101,10 +101,10 @@ impl TemplateSpec {
                 });
             }
         }
-        let subdirectory = &spec.template.subdirectory;
-        crate::render::check_path(subdirectory).map_err(|_| {
+        let folder = &spec.template.folder;
+        crate::render::check_path(folder).map_err(|_| {
             Error::InvalidTemplate(format!(
-                "subdirectory {subdirectory:?} is not a folder inside the template, as \"template\""
+                "`folder` {folder:?} is not a path inside the template, as \"template\""
             ))
         })?;
         for (name, q) in &spec.questions {
@@ -148,13 +148,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn subdirectory_stays_inside_the_template() {
+    fn folder_stays_inside_the_template() {
         let parse = |line: &str| TemplateSpec::parse(&format!("[template]\nname = \"t\"\n{line}"));
-        assert_eq!(parse("").unwrap().template.subdirectory, "template");
-        let other = parse("subdirectory = \"src/skeleton\"").unwrap();
-        assert_eq!(other.template.subdirectory, "src/skeleton");
+        assert_eq!(parse("").unwrap().template.folder, "template");
+        let other = parse("folder = \"src/skeleton\"").unwrap();
+        assert_eq!(other.template.folder, "src/skeleton");
         for bad in ["", ".", "..", "../x", "/x", "x/", ".tpl3k", "C:/x"] {
-            let err = parse(&format!("subdirectory = \"{bad}\"")).unwrap_err();
+            let err = parse(&format!("folder = \"{bad}\"")).unwrap_err();
             assert!(matches!(err, Error::InvalidTemplate(_)), "{bad}: {err}");
         }
     }

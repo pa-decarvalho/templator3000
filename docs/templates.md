@@ -45,13 +45,13 @@ when = "{{ use_click }}"   # generated only when true
 
 ## The generated folder
 
-`template/` by default; another one with `subdirectory`, a path inside the
+`template/` by default; another one with `folder`, a path inside the
 repository:
 
 ```toml
 [template]
 name = "python"
-subdirectory = "src/skeleton"
+folder = "src/skeleton"
 ```
 
 It holds one file at least: a template with nothing to generate is an error.

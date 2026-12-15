@@ -239,18 +239,21 @@ The work is in #11.
 
 ### The generated folder is template/ (#98)
 
-A template's `template/` folder is what it generates; `subdirectory` in
+A template's `template/` folder is what it generates; `folder` in
 `[template]` names another one. It was `files/`, which did not say whose
 files.
 
-- `template/` and `subdirectory`: the words of Copier's templates.
+- `template/` is the usual name in Copier's templates. `folder`, under
+  `[template]`, reads as the template's folder; rejected: `subdirectory`
+  (Copier's word, long), `root` (the repository's?), `source` (a layer's
+  `src`).
 - A path inside the repository, never its root: the template's own README
   and CI would land in every project.
 - No folder, or an empty one, is an error: an empty template would delete
   the project's files.
 - `files/` is not read any more: few templates exist, and one name is
   simpler than a fallback. A release that has it needs
-  `subdirectory = "files"`, or an older tpl3k; its merge bases come from the
+  `folder = "files"`, or an older tpl3k; its merge bases come from the
   cache only.
 
 ### The merge base lives in a cache (#8)

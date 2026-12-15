@@ -123,7 +123,7 @@ impl Repo {
         Ok(String::from_utf8_lossy(&commit).trim().to_owned())
     }
 
-    /// `.tpl3k/template.toml` and its `subdirectory` at `commit`; the executable bit is Git's mode `100755`.
+    /// `.tpl3k/template.toml` and its `folder` at `commit`; the executable bit is Git's mode `100755`.
     pub fn read(&self, commit: &str) -> Result<(TemplateSpec, Tree)> {
         let listing = self.git(&["ls-tree", "-r", "-z", "--full-tree", commit])?;
         let mut spec = None;
@@ -147,10 +147,10 @@ impl Repo {
         let spec = String::from_utf8(spec)
             .map_err(|_| miette!("{}: .tpl3k/template.toml is not UTF-8", self.shown))?;
         let spec = TemplateSpec::parse(&spec)?;
-        let prefix = format!("{}/", spec.template.subdirectory);
+        let prefix = format!("{}/", spec.template.folder);
         listed.retain(|(path, _, _)| path.starts_with(&prefix));
         if listed.is_empty() {
-            return Err(template::no_subdirectory(
+            return Err(template::no_folder(
                 &spec,
                 &format!("{} at {commit}", self.shown),
             ));

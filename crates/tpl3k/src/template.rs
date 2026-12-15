@@ -14,25 +14,25 @@ pub fn read(src: &Path) -> Result<(TemplateSpec, Tree)> {
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot read {}", spec_path.display()))?;
     let spec = TemplateSpec::parse(&text)?;
-    let root = src.join(&spec.template.subdirectory);
+    let root = src.join(&spec.template.folder);
     let mut tree = Tree::new();
     if root.try_exists().into_diagnostic()? {
         walk(&root, &root, &mut tree)
             .wrap_err_with(|| format!("cannot read {}", root.display()))?;
     }
     if tree.is_empty() {
-        return Err(no_subdirectory(&spec, &src.display().to_string()));
+        return Err(no_folder(&spec, &src.display().to_string()));
     }
     Ok((spec, tree))
 }
 
 /// An error, never an empty template: a sync would delete the project's files.
-pub fn no_subdirectory(spec: &TemplateSpec, src: &str) -> miette::Report {
-    let name = &spec.template.subdirectory;
+pub fn no_folder(spec: &TemplateSpec, src: &str) -> miette::Report {
+    let name = &spec.template.folder;
     miette!(
         help = "before tpl3k 0.8 the folder was files/. In a project: `tpl3k upgrade` to a release \
                 that has the new one (`--latest` beyond the version range). In the template: rename \
-                the folder, or set `subdirectory` under [template] in .tpl3k/template.toml",
+                the folder, or set `folder` under [template] in .tpl3k/template.toml",
         "{src}: no {name}/ folder, or nothing in it"
     )
 }
