@@ -4,7 +4,8 @@ A template is a Git repository (or a folder) with:
 
 - `.tpl3k/template.toml`: its name, its questions, its computed values and
   its per-file rules;
-- `files/`: what it generates, as it will be in the project.
+- `template/`: what it generates, as it will be in the project. The rest of
+  the repository (its README, its CI) stays out of the projects.
 
 Its releases are its `X.Y.Z` tags (`v` optional). A full example:
 [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example).
@@ -41,6 +42,31 @@ package_name = "{{ package_name }}"
 [files."src/{{ package_name }}/cli.py"]   # the source path, without .j2
 when = "{{ use_click }}"   # generated only when true
 ```
+
+## The generated folder
+
+`template/` by default; another one with `folder`, a path inside the
+repository:
+
+```toml
+[template]
+name = "python"
+folder = "src/skeleton"
+```
+
+It holds one file at least: a template with nothing to generate is an error.
+
+### From `files/`
+
+Before tpl3k 0.8, the folder was `files/`; 0.8 does not read it. To update a
+template: rename the folder to `template/`, set `min_tool_version = "0.8"`
+(an older tpl3k would find nothing to generate, and delete the project's
+files) and release it.
+
+In a project, `tpl3k upgrade` then moves to that release (`--latest` when it
+is beyond the manifest's range). All its templates must have migrated. Run it
+where `.tpl3k/cache/` still is, not in a fresh clone: the old release cannot
+be rendered again, so your changes would conflict with the template's.
 
 ## Questions
 

@@ -1,4 +1,4 @@
-//! A template: `.tpl3k/template.toml` and the files of its `files/` folder (docs/design.md, #3).
+//! A template: `.tpl3k/template.toml` and the files of its `template/` folder (docs/design.md, #3).
 
 use std::collections::BTreeMap;
 
@@ -22,7 +22,7 @@ pub struct TemplateSpec {
     /// `[computed]`.
     #[serde(default)]
     pub exports: IndexMap<String, String>,
-    /// Keyed by source path in `files/`, without `.j2`.
+    /// Keyed by source path in `template/`, without `.j2`.
     #[serde(default)]
     pub files: BTreeMap<String, TemplateFileRule>,
 }
@@ -32,6 +32,13 @@ pub struct TemplateSpec {
 pub struct TemplateInfo {
     pub name: String,
     pub min_tool_version: Option<String>,
+    /// The folder of the template that holds what it generates.
+    #[serde(default = "default_folder")]
+    pub folder: String,
+}
+
+fn default_folder() -> String {
+    "template".to_owned()
 }
 
 #[derive(Debug, Deserialize)]
@@ -76,7 +83,7 @@ pub type Tree = BTreeMap<String, FileEntry>;
 pub struct FileEntry {
     pub content: Vec<u8>,
     pub executable: bool,
-    /// Path of the file in the template's `files/`, stable across renames.
+    /// Path of the file in the template's `template/`, stable across renames.
     pub source: String,
 }
 
@@ -94,6 +101,12 @@ impl TemplateSpec {
                 });
             }
         }
+        let folder = &spec.template.folder;
+        crate::render::check_path(folder).map_err(|_| {
+            Error::InvalidTemplate(format!(
+                "`folder` {folder:?} is not a path inside the template, as \"template\""
+            ))
+        })?;
         for (name, q) in &spec.questions {
             if matches!(q.kind, QuestionType::Choice | QuestionType::Multichoice)
                 && q.choices.is_empty()
@@ -127,5 +140,22 @@ impl TemplateSpec {
             )));
         }
         Ok(spec)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_stays_inside_the_template() {
+        let parse = |line: &str| TemplateSpec::parse(&format!("[template]\nname = \"t\"\n{line}"));
+        assert_eq!(parse("").unwrap().template.folder, "template");
+        let other = parse("folder = \"src/skeleton\"").unwrap();
+        assert_eq!(other.template.folder, "src/skeleton");
+        for bad in ["", ".", "..", "../x", "/x", "x/", ".tpl3k", "C:/x"] {
+            let err = parse(&format!("folder = \"{bad}\"")).unwrap_err();
+            assert!(matches!(err, Error::InvalidTemplate(_)), "{bad}: {err}");
+        }
     }
 }

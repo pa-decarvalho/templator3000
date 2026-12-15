@@ -2,6 +2,10 @@
 # with the next version and CHANGELOG.md, and once it is merged tags X.Y.Z (no "v") and publishes
 # the GitHub release (`mise run release`).
 
+# Before 1.0, a breaking change raises the minor version; remove this to release 1.0.0.
+[defaults.versioning]
+breaking_always_increment_major = false
+
 # Release on feat, fix, perf, revert and breaking changes only: other commits are left out of
 # the version and CHANGELOG.md.
 [defaults.versioning.named_parsers]

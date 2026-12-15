@@ -121,7 +121,7 @@ and credential helpers apply.
 ## Write a template
 
 A template is a Git repository (or a folder) with `.tpl3k/template.toml` and
-a `files/` folder. Its releases are its `X.Y.Z` tags (`v` optional).
+a `template/` folder. Its releases are its `X.Y.Z` tags (`v` optional).
 
 ```toml
 # .tpl3k/template.toml

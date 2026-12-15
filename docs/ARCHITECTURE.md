@@ -41,7 +41,7 @@ Dans les issues GitHub : les décisions ouvertes (label `question` : #2, #3, #4)
 
 | Concept | Définition |
 | --- | --- |
-| Template | Dépôt Git (ou dossier local) contenant `.tpl3k/template.toml` et un dossier `files/`. Versionné par tags Git semver (`vX.Y.Z`). Un template par dépôt en v1. |
+| Template | Dépôt Git (ou dossier local) contenant `.tpl3k/template.toml` et un dossier `template/`. Versionné par tags Git semver (`vX.Y.Z`). Un template par dépôt en v1. |
 | Manifeste projet | `.tpl3k/project.toml` à la racine du projet qui hérite : liste ordonnée des couches, versions, réponses. Écrit et commité par l'humain. |
 | Lockfile | `.tpl3k/project.lock` : état appliqué au dernier `sync` réussi (commits résolus, réponses effectives, empreinte de chaque fichier). Écrit par l'outil, commité. |
 | Couche | Un template appliqué au projet. L'ordre dans le manifeste définit la priorité (la dernière gagne quand la surcharge est autorisée). |
@@ -140,7 +140,7 @@ from = "<2.0"
 rename = { "setup.cfg" = "pyproject.toml" }
 ```
 
-- Arborescence : `.tpl3k/template.toml` + `files/` (noms de fichiers et dossiers templatables).
+- Arborescence : `.tpl3k/template.toml` + `template/` (noms de fichiers et dossiers templatables).
 - Seuls les fichiers en `.j2` passent par le moteur ; le suffixe est retiré au rendu. Les autres sont copiés tels quels, ce qui évite d'échapper les `{{ }}` de GitLab CI ou Helm.
 - Types de questions : `string`, `int`, `bool`, `choice`, `multichoice`, `list`, `table`.
 

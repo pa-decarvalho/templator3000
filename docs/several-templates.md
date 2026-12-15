@@ -64,7 +64,7 @@ python_version = "{{ python_version }}"
 `ci`, after it in the manifest, reads it and asks nothing:
 
 ```toml
-# ci: files/pyproject.toml.j2
+# ci: template/pyproject.toml.j2
 [tool.poetry.group.test.dependencies]
 pytest-cov = "^6.0.0"
 
@@ -96,13 +96,13 @@ source = ["web_shop"]
 writes the main file, which includes the others'.
 
 ```yaml
-# ci: files/.gitlab-ci.yml
+# ci: template/.gitlab-ci.yml
 include:
   - local: .gitlab/ci/*.yml
 ```
 
 ```yaml
-# base: files/taskfile.yml
+# base: template/taskfile.yml
 includes:
   lint:
     taskfile: .taskfiles/lint.yml

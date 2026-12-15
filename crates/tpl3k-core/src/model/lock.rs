@@ -50,7 +50,7 @@ pub struct LockLayer {
 pub struct LockFile {
     pub owners: Vec<String>,
     pub strategy: Strategy,
-    /// Path in the template's `files/`.
+    /// Path in the template's `template/`.
     pub source: String,
     /// `sha256:<hex>` of the content written at the last sync: the base of the next one.
     pub hash: String,

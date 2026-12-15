@@ -107,14 +107,14 @@ fn sync_writes_once_then_keeps_local_changes() {
 fn init_stores_src_from_the_project_root() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
-    fs::create_dir_all(d.join("tpl/files")).unwrap();
+    fs::create_dir_all(d.join("tpl/template")).unwrap();
     fs::create_dir_all(d.join("tpl/.tpl3k")).unwrap();
     fs::write(
         d.join("tpl/.tpl3k/template.toml"),
         "[template]\nname = \"tpl\"\n",
     )
     .unwrap();
-    fs::write(d.join("tpl/files/x"), "x\n").unwrap();
+    fs::write(d.join("tpl/template/x"), "x\n").unwrap();
 
     // The project's folder does not exist yet.
     tpl3k(d, &["--project", "proj", "init", "tpl"]);
@@ -175,15 +175,15 @@ fn several_layers() {
     let d = dir.path();
     tpl3k(d, &["init", FIXTURE]);
     let one_layer = read(d, ".tpl3k/project.toml");
-    fs::create_dir_all(d.join("ci/files")).unwrap();
+    fs::create_dir_all(d.join("ci/template")).unwrap();
     fs::create_dir_all(d.join("ci/.tpl3k")).unwrap();
     fs::write(
         d.join("ci/.tpl3k/template.toml"),
         "[template]\nname = \"ci\"\n",
     )
     .unwrap();
-    fs::write(d.join("ci/files/.gitlab-ci.yml"), "ci\n").unwrap();
-    fs::write(d.join("ci/files/extra"), "1\n").unwrap();
+    fs::write(d.join("ci/template/.gitlab-ci.yml"), "ci\n").unwrap();
+    fs::write(d.join("ci/template/extra"), "1\n").unwrap();
     let two_layers = format!("{one_layer}\n[[layers]]\nsrc = \"ci\"\n");
     fs::write(d.join(".tpl3k/project.toml"), &two_layers).unwrap();
 
@@ -199,7 +199,7 @@ fn several_layers() {
     assert!(tpl3k(d, &["status", "--format", "json"]).contains("\"ci\""));
 
     // --layer: only that layer.
-    fs::write(d.join("ci/files/extra"), "2\n").unwrap();
+    fs::write(d.join("ci/template/extra"), "2\n").unwrap();
     assert_eq!(tpl3k(d, &["sync", "--layer", "ci"]), "write     extra\n");
     tpl3k_code(d, &["sync", "--layer", "nope"], 1);
 
@@ -216,12 +216,12 @@ fn add_set_and_remove() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     tpl3k(d, &["init", FIXTURE]);
-    fs::create_dir_all(d.join("ci/files")).unwrap();
+    fs::create_dir_all(d.join("ci/template")).unwrap();
     fs::create_dir_all(d.join("ci/.tpl3k")).unwrap();
     let spec =
         "[template]\nname = \"ci\"\n[questions.stage]\ntype = \"string\"\ndefault = \"test\"\n";
     fs::write(d.join("ci/.tpl3k/template.toml"), spec).unwrap();
-    fs::write(d.join("ci/files/ci.txt.j2"), "{{ stage }}\n").unwrap();
+    fs::write(d.join("ci/template/ci.txt.j2"), "{{ stage }}\n").unwrap();
 
     let out = tpl3k(d, &["add", "ci"]);
     assert!(out.contains("write     ci.txt"), "{out}");
@@ -254,11 +254,11 @@ fn says_when_a_base_is_lost() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     fs::create_dir_all(d.join("t/.tpl3k")).unwrap();
-    fs::create_dir_all(d.join("t/files")).unwrap();
+    fs::create_dir_all(d.join("t/template")).unwrap();
     let spec = "[template]\nname = \"t\"\n[files.i]\nstrategy = \"append\"\n";
     fs::write(d.join("t/.tpl3k/template.toml"), spec).unwrap();
-    fs::write(d.join("t/files/i"), "1\n").unwrap();
-    fs::write(d.join("t/files/f"), "a\n1\nb\n").unwrap();
+    fs::write(d.join("t/template/i"), "1\n").unwrap();
+    fs::write(d.join("t/template/f"), "a\n1\nb\n").unwrap();
     tpl3k(d, &["init", "t"]);
     let stderr = |code| {
         let out = Command::cargo_bin("tpl3k")
@@ -275,14 +275,14 @@ fn says_when_a_base_is_lost() {
     fs::remove_dir_all(d.join(".tpl3k/cache")).unwrap();
     fs::write(d.join("f"), "a\n1\nb\nmine\n").unwrap();
     fs::write(d.join("i"), "mine\n").unwrap();
-    fs::write(d.join("t/files/f"), "a\n2\nb\n").unwrap();
-    fs::write(d.join("t/files/i"), "2\n").unwrap();
+    fs::write(d.join("t/template/f"), "a\n2\nb\n").unwrap();
+    fs::write(d.join("t/template/i"), "2\n").unwrap();
     let err = stderr(2);
     assert!(err.contains("warning: f: its last version"), "{err}");
     assert!(err.contains("warning: i: its last version"), "{err}");
 
     // With the cache: the same kind of conflict, no warning.
     fs::write(d.join("f"), "a\nmine\nb\n").unwrap();
-    fs::write(d.join("t/files/f"), "a\n3\nb\n").unwrap();
+    fs::write(d.join("t/template/f"), "a\n3\nb\n").unwrap();
     assert_eq!(stderr(2), "");
 }

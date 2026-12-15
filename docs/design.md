@@ -6,7 +6,7 @@ section by section; that file is deleted once everything has moved (#13).
 ## Templates
 
 A template is a folder (a Git repository from #9 on): `.tpl3k/template.toml` and a
-`files/` folder, rendered by `tpl3k-core` in memory, then written by the CLI.
+`template/` folder, rendered by `tpl3k-core` in memory, then written by the CLI.
 
 ```toml
 [template]
@@ -164,7 +164,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 ### Every tpl3k file in .tpl3k/ (#32)
 
 A project keeps `.tpl3k/project.toml` and `.tpl3k/project.lock`, a template
-`.tpl3k/template.toml` (its files stay in `files/`): one folder, the same in
+`.tpl3k/template.toml` (its files stay in `template/`): one folder, the same in
 both, and in it the names say what they are. `--project <dir>` (default `.`)
 names the project.
 
@@ -236,6 +236,25 @@ The work is in #11.
   environment allows the `*.*.*` tags (by default, only the default branch).
 - Later, only when someone asks (#31): a Homebrew tap, an aqua registry
   entry, install scripts, npm, winget, scoop, conda-forge, Docker.
+
+### The generated folder is template/ (#98)
+
+A template's `template/` folder is what it generates; `folder` in
+`[template]` names another one. It was `files/`, which did not say whose
+files.
+
+- `template/` is the usual name in Copier's templates. `folder`, under
+  `[template]`, reads as the template's folder; rejected: `subdirectory`
+  (Copier's word, long), `root` (the repository's?), `source` (a layer's
+  `src`).
+- A path inside the repository, never its root: the template's own README
+  and CI would land in every project.
+- No folder, or an empty one, is an error: an empty template would delete
+  the project's files.
+- `files/` is not read any more: few templates exist, and one name is
+  simpler than a fallback. A release that has it needs
+  `folder = "files"`, or an older tpl3k; its merge bases come from the
+  cache only.
 
 ### The merge base lives in a cache (#8)
 
@@ -338,8 +357,8 @@ A template repeats a file or a folder per item of a list, and skips one on a
 condition, mostly in its names, so that the tree shows where each file goes:
 
 ```
-files/services/{% for service in services %}{{ service }}{% endfor %}/main.py.j2
-files/src/{% if use_click %}cli.py{% endif %}.j2
+template/services/{% for service in services %}{{ service }}{% endfor %}/main.py.j2
+template/src/{% if use_click %}cli.py{% endif %}.j2
 ```
 
 - A path segment that is exactly one `{% for X in Y %}…{% endfor %}` gives
