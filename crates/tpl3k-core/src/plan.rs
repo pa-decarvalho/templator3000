@@ -462,6 +462,30 @@ enum Segment {
     Block(String, String),
 }
 
+/// The composed content (`append`, `deep-merge`) the lock's `file` records, from its owners'
+/// renderings at the last sync, in the lock's order; none when its hash is not the lock's.
+pub fn rebuild_composed(
+    path: &str,
+    file: &LockFile,
+    renderings: &[(&str, &[u8])],
+) -> Option<Vec<u8>> {
+    let locked = |content: &Vec<u8>| hash(content) == file.hash;
+    match file.strategy {
+        Strategy::Append => {
+            let blocks = renderings
+                .iter()
+                .map(|(name, c)| Some(wrap(name, &append_text(path, name, c).ok()?)));
+            Some(blocks.collect::<Option<String>>()?.into_bytes()).filter(locked)
+        }
+        // The lock does not say how the lists were joined: its hash does.
+        Strategy::DeepMerge => [Lists::Replace, Lists::Extend, Lists::Union]
+            .into_iter()
+            .filter_map(|mode| deep_merge::compose(path, renderings, mode).ok())
+            .find(locked),
+        _ => None,
+    }
+}
+
 /// An append file's parts; none when a marker is missing, out of place or repeated.
 fn split_blocks(text: &str) -> Option<Vec<Segment>> {
     let mut out = Vec::new();
@@ -1558,6 +1582,39 @@ mod tests {
         let err = run(strategy).unwrap_err();
         assert!(matches!(err, Error::ListsMismatch { .. }), "{err}");
         assert!(run(&format!("{strategy}lists = \"extend\"\n")).is_ok());
+    }
+
+    #[test]
+    fn rebuilds_a_shared_base_only_with_the_locks_hash() {
+        let s = spec(
+            "[files.i]\nstrategy = \"append\"\n\
+             [files.\"p.toml\"]\nstrategy = \"deep-merge\"\nlists = \"union\"\n",
+        );
+        let mut w = World::default();
+        let base = tree(&[("i", "a"), ("p.toml", "l = [1, 2]\n")]);
+        let py = tree(&[("i", "b\n"), ("p.toml", "l = [2, 3]\n")]);
+        w.sync_layers(
+            &s,
+            &[("base", &base), ("py", &py)],
+            &IndexMap::new(),
+            None,
+            None,
+        )
+        .unwrap();
+        for path in ["i", "p.toml"] {
+            let file = &w.lock.files[path];
+            let of = |t: &Tree| t[path].content.clone();
+            let (a, b) = (of(&base), of(&py));
+            let rebuilt = rebuild_composed(path, file, &[("base", &a), ("py", &b)]);
+            assert_eq!(rebuilt.as_ref(), w.bases.get(&file.hash), "{path}");
+            assert!(rebuilt.is_some(), "{path}");
+            // Another rendering than the locked one: no base rather than a wrong one.
+            assert_eq!(
+                rebuild_composed(path, file, &[("base", &a), ("py", &a)]),
+                None,
+                "{path}"
+            );
+        }
     }
 
     #[test]

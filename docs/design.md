@@ -305,6 +305,10 @@ owner = "python"   # only this layer writes it; the others' rendering is dropped
   file, every layer that renders it. `status` shows them.
 - A shared file's merge base is the composed file: the lock's hash and the
   cached base are those of the layers' renderings put together.
+- Not in the cache (a fresh clone), it is put together again from the locked
+  commits, and used only when its hash is the lock's (#99). The lock does not
+  keep `lists`: the three modes are tried. Every owner must be a Git
+  source; else it is merged with an empty base, as a local folder's file.
 - Rejected: `strategy = "overwrite"` as "the last layer wins" (`overwrite`
   already means "the template's version replaces yours"); the last layer
   always winning, silently (a template upgrade could take a file over).

@@ -209,6 +209,7 @@ pub fn prepare(
     }
     // Missing bases of a Git layer: rendered again from the locked commit, answers and the
     // earlier layers' exports.
+    let mut old_trees = BTreeMap::new();
     for (index, locked) in old.layers.iter().enumerate() {
         if !is_git(&locked.src) {
             continue;
@@ -243,11 +244,33 @@ pub fn prepare(
             Ok(render::render(&spec, &files, &locked.answers, &earlier)?.0)
         })();
         match rebuilt {
-            Ok(tree) => bases.extend(
-                tree.into_values()
-                    .map(|e| (plan::hash(&e.content), e.content)),
-            ),
+            Ok(tree) => {
+                bases.extend(
+                    tree.values()
+                        .map(|e| (plan::hash(&e.content), e.content.clone())),
+                );
+                old_trees.insert(locked.name.as_str(), tree);
+            }
             Err(e) => eprintln!("warning: cannot rebuild the bases from {commit}: {e:?}"),
+        }
+    }
+    // The files several layers share: their renderings put together again.
+    for (path, file) in &old.files {
+        if bases.contains_key(&file.hash) {
+            continue;
+        }
+        let renderings: Option<Vec<_>> = file
+            .owners
+            .iter()
+            .map(|o| {
+                Some((
+                    o.as_str(),
+                    &old_trees.get(o.as_str())?.get(path)?.content[..],
+                ))
+            })
+            .collect();
+        if let Some(content) = renderings.and_then(|r| plan::rebuild_composed(path, file, &r)) {
+            bases.insert(file.hash.clone(), content);
         }
     }
     let inputs = Inputs {
@@ -257,6 +280,17 @@ pub fn prepare(
         layer: only,
     };
     let plan = plan::plan(targets, &manifest.manifest().files, &old, inputs)?;
+    for action in &plan.actions {
+        if let Action::Conflict { path, .. } = action
+            && let Some(file) = old.files.get(path)
+            && !bases.contains_key(&file.hash)
+        {
+            eprintln!(
+                "warning: {path}: its last version is not in {CACHE} and cannot be rebuilt: \
+                 every difference is a conflict"
+            );
+        }
+    }
     let rendered = rendered
         .into_iter()
         .map(|(_, tree, _, asked, _)| (tree, asked))
