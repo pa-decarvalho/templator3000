@@ -91,6 +91,12 @@ pub struct FileEntry {
 }
 
 impl TemplateSpec {
+    /// Whether one source gives a file per item of a list: a loop in its name, or `for`.
+    pub fn is_loop(&self, source: &str) -> bool {
+        let key = source.strip_suffix(".j2").unwrap_or(source);
+        source.contains("endfor") || self.files.get(key).is_some_and(|f| f.each.is_some())
+    }
+
     pub fn parse(text: &str) -> Result<Self, Error> {
         let spec: Self = toml::from_str(text).map_err(Error::TemplateSpec)?;
         if let Some(min) = &spec.template.min_tool_version {

@@ -67,6 +67,11 @@ last time (the base, from the lock), what it generates now, and your file.
 - A file you deleted stays deleted (`tpl3k sync --restore <path>` brings it
   back); a file the template no longer generates is deleted, unless you
   changed it.
+- A file whose path changes with an answer (`src/my_app/` becomes
+  `src/web_shop/`) moves there with your changes. The files you added to the
+  old folder yourself stay: move them. One exception: the files a template
+  repeats per item of a list do not move, the changed ones stay where they
+  were.
 
 ## Resolve a conflict
 

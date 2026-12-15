@@ -5,6 +5,7 @@
 //! last sync: its hash in the old lock, its content in the project's cache), the target (the new
 //! rendering) and the local file. Changed on both sides, they go through a 3-way merge.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use globset::{Glob, GlobMatcher};
@@ -67,6 +68,12 @@ pub enum Action {
     Delete {
         path: String,
     },
+    /// An answer changed the file's path: the local file goes there as it is, before the
+    /// other action on `path`, if any.
+    Move {
+        from: String,
+        path: String,
+    },
     /// The template changed the file's executable bit: set on the local file.
     Chmod {
         path: String,
@@ -96,6 +103,17 @@ impl Plan {
     }
 }
 
+impl Plan {
+    /// Where the local file of `path` is before the sync: elsewhere when it moves.
+    pub fn moved_from<'a>(&'a self, path: &'a str) -> &'a str {
+        let from = self.actions.iter().find_map(|a| match a {
+            Action::Move { from, path: p } if p == path => Some(from.as_str()),
+            _ => None,
+        });
+        from.unwrap_or(path)
+    }
+}
+
 /// The paths whose local content `plan` needs: the generated ones, old and new.
 pub fn paths(targets: &[Target], old: &Lock) -> BTreeSet<String> {
     let new = targets.iter().flat_map(|t| t.tree.keys());
@@ -113,6 +131,22 @@ pub fn plan(
     let lists = compile(rules, |r| r.lists)?;
     let rules = compile(rules, |r| r.strategy)?;
     let composed = compose(&targets, &owners, &rules)?;
+    // A file an answer moved is planned as if it had always been at its new path.
+    let moved = moves(&composed, &targets, &rules, old, &inputs);
+    let (mut old, mut local) = (Cow::Borrowed(old), Cow::Borrowed(inputs.local));
+    for (path, from) in &moved {
+        let file = old.to_mut().files.remove(from).expect("locked");
+        old.to_mut().files.insert(path.clone(), file);
+        if let Some(content) = inputs.local.get(from) {
+            local.to_mut().insert(path.clone(), content.clone());
+        }
+    }
+    let old = &*old;
+    let moved_from = inputs.local;
+    let inputs = Inputs {
+        local: &local,
+        ..inputs
+    };
     let mut actions = Vec::new();
     let mut restored = false;
     let mut files = BTreeMap::new();
@@ -194,6 +228,14 @@ pub fn plan(
         let base = old.files.get(path);
         let content = inputs.local.get(path);
         let local = content.map(|c| hash(c));
+        if let Some(from) = moved.get(path)
+            && moved_from.contains_key(from)
+        {
+            actions.push(Action::Move {
+                from: from.clone(),
+                path: path.clone(),
+            });
+        }
         let write = |replaces_changes| Action::Write {
             path: path.clone(),
             content: entry.content.clone(),
@@ -449,6 +491,65 @@ pub fn plan(
         },
         composed: composed_files,
     })
+}
+
+/// The generated files whose path an answer changed, new path to old one: the same layers and
+/// the same source in the template, one path gone and one new. An unchanged file is not
+/// there: deleting it and writing the new one is enough.
+fn moves(
+    composed: &BTreeMap<String, Vec<usize>>,
+    targets: &[Target],
+    rules: &[(&str, GlobMatcher, Strategy)],
+    old: &Lock,
+    inputs: &Inputs,
+) -> BTreeMap<String, String> {
+    let mut gone: BTreeMap<(&[String], &str), Vec<&String>> = BTreeMap::new();
+    for (path, file) in &old.files {
+        if !composed.contains_key(path) && strategy(rules, None, path, "") != Strategy::Ignore {
+            let key = (&file.owners[..], file.source.as_str());
+            gone.entry(key).or_default().push(path);
+        }
+    }
+    let mut moves = BTreeMap::new();
+    for (path, layers) in composed {
+        let names: Vec<String> = layers
+            .iter()
+            .map(|&i| targets[i].layer.name.clone())
+            .collect();
+        let target = &targets[layers[0]];
+        let source = target.tree[path].source.as_str();
+        let Some([from]) = gone.get(&(&names[..], source)).map(Vec::as_slice) else {
+            continue;
+        };
+        if old.files.contains_key(path)
+            || inputs.layer.is_some_and(|l| !names.iter().any(|n| n == l))
+            || strategy(rules, Some(target.spec), path, source) == Strategy::Ignore
+            // Another item in a loop's list is another file, not a new name.
+            || target.spec.is_loop(source)
+        {
+            continue;
+        }
+        let file = &old.files[*from];
+        let follows = match (inputs.local.get(*from), inputs.local.get(path)) {
+            (Some(mine), None) => {
+                // A binary conflict has its `.tpl3k-new` next to it: to resolve there.
+                let binary_open = file.conflict && std::str::from_utf8(mine).is_err();
+                let changed = hash(mine) != file.hash || file.strategy == Strategy::CreateOnly;
+                changed && !binary_open
+            }
+            // One file seen under both names: macOS and Windows ignore the case.
+            (Some(mine), Some(there)) => {
+                mine == there && from.to_lowercase() == path.to_lowercase()
+            }
+            // Deleted: it stays so. Already at the new path: moved by the user.
+            (None, None) => true,
+            (None, Some(_)) => !file.deleted,
+        };
+        if follows {
+            moves.insert(path.clone(), (*from).clone());
+        }
+    }
+    moves
 }
 
 /// A layer's block of an append file, between its markers (docs/design.md, #68).
@@ -1109,6 +1210,10 @@ mod tests {
                     Action::Delete { path } => {
                         self.files.remove(path);
                     }
+                    Action::Move { from, path } => {
+                        let content = self.files.remove(from).unwrap();
+                        self.files.insert(path.clone(), content);
+                    }
                     Action::Skip { .. } | Action::StillOpen { .. } | Action::Chmod { .. } => {}
                 }
             }
@@ -1145,10 +1250,131 @@ mod tests {
                 Action::Conflict { path, .. } => format!("conflict {path}"),
                 Action::StillOpen { path, .. } => format!("open {path}"),
                 Action::Delete { path } => format!("delete {path}"),
+                Action::Move { from, path } => format!("move {from} {path}"),
                 Action::Skip { path, .. } => format!("skip {path}"),
                 Action::Chmod { path, executable } => format!("chmod {path} {executable}"),
             })
             .collect()
+    }
+
+    /// One file rendered at `path` from the source `s/{{ n }}`.
+    fn at(path: &str, content: &str) -> Tree {
+        let mut t = tree(&[(path, content)]);
+        t.get_mut(path).unwrap().source = "s/{{ n }}".into();
+        t
+    }
+
+    #[test]
+    fn a_changed_file_follows_its_new_path() {
+        let (s, r) = (spec(""), IndexMap::new());
+        let v1 = "x = old\n\n\n\nend\n";
+        let v2 = "x = new\n\n\n\nend\n";
+        let start = |local: Option<&str>| {
+            let mut w = World::default();
+            w.sync(&s, &at("old", v1), &r);
+            match local {
+                Some(text) => w.set("old", text),
+                None => _ = w.files.remove("old"),
+            }
+            w
+        };
+        let mine = format!("{v1}mine\n");
+
+        // Merged at the new path; then nothing more to do.
+        let mut w = start(Some(&mine));
+        assert_eq!(
+            w.sync(&s, &at("new", v2), &r),
+            ["move old new", "merge new"]
+        );
+        assert_eq!(w.text("new"), format!("{v2}mine\n"));
+        assert!(!w.files.contains_key("old") && !w.lock.files.contains_key("old"));
+        assert!(w.sync(&s, &at("new", v2), &r).is_empty());
+
+        // The same content in the template: moved only. Overlapping: a conflict there.
+        let mut w = start(Some(&mine));
+        assert_eq!(w.sync(&s, &at("new", v1), &r), ["move old new"]);
+        assert_eq!(w.text("new"), mine);
+        let mut w = start(Some("x = mine\n\n\n\nend\n"));
+        assert_eq!(
+            w.sync(&s, &at("new", v2), &r),
+            ["move old new", "conflict new"]
+        );
+        // Moved again with its markers: still open.
+        let p = w.try_sync(&s, &at("newer", v2), &r, None).unwrap();
+        assert_eq!(kinds(&p), ["move new newer"]);
+        assert!(w.lock.files["newer"].conflict);
+
+        // Unchanged: as before.
+        let mut w = start(Some(v1));
+        assert_eq!(w.sync(&s, &at("new", v2), &r), ["write new", "delete old"]);
+
+        // Deleted: stays deleted, and can be restored.
+        let mut w = start(None);
+        assert_eq!(w.sync(&s, &at("new", v2), &r), ["skip new"]);
+        let p = w.try_sync(&s, &at("new", v2), &r, Some("new")).unwrap();
+        assert_eq!(kinds(&p), ["write new"]);
+
+        // Already moved by the user (or by an interrupted sync).
+        let mut w = start(None);
+        w.set("new", &mine);
+        assert_eq!(w.sync(&s, &at("new", v2), &r), ["merge new"]);
+        assert_eq!(w.text("new"), format!("{v2}mine\n"));
+
+        // Another file there: never replaced, the old one kept.
+        let mut w = start(Some(&mine));
+        w.set("new", "other\n");
+        assert_eq!(w.sync(&s, &at("new", v2), &r), ["conflict new", "skip old"]);
+        assert_eq!(w.text("old"), mine);
+
+        // Only the case changes: macOS and Windows show one file under both names.
+        let mut w = start(Some(v1));
+        w.set("OLD", v1);
+        assert_eq!(
+            w.sync(&s, &at("OLD", v2), &r),
+            ["move old OLD", "write OLD"]
+        );
+    }
+
+    #[test]
+    fn moves_by_strategy_and_layer() {
+        let r = IndexMap::new();
+        // create-only: the user's file, moved even unchanged. append: its blocks too.
+        let s = spec("[files.\"s/{{ n }}\"]\nstrategy = \"create-only\"\n");
+        let mut w = World::default();
+        w.sync(&s, &at("old", "1\n"), &r);
+        assert_eq!(w.sync(&s, &at("new", "2\n"), &r), ["move old new"]);
+        assert_eq!(w.text("new"), "1\n");
+
+        let s = spec("[files.\"s/{{ n }}\"]\nstrategy = \"append\"\n");
+        let mut w = World::default();
+        w.sync(&s, &at("old", "1\n"), &r);
+        w.set("old", &format!("mine\n{}", w.text("old")));
+        assert_eq!(
+            w.sync(&s, &at("new", "2\n"), &r),
+            ["move old new", "merge new"]
+        );
+        assert_eq!(w.text("new"), format!("mine\n{}", wrap("t", "2\n")));
+
+        // A loop's item replaced by another, the new path ignored, another layer synced
+        // (`--layer`) or another layer's file: not a move.
+        let s = spec("");
+        let looped = spec("[files.\"s/{{ n }}\"]\nfor = \"n in l\"\n");
+        let ignored = rules("[files.new]\nstrategy = \"ignore\"\n");
+        let (old, new, none) = (at("old", "1\n"), at("new", "1\n"), tree(&[]));
+        let cases = [
+            (&looped, &r, [("a", &new), ("b", &none)], None),
+            (&s, &ignored, [("a", &new), ("b", &none)], None),
+            (&s, &r, [("a", &new), ("b", &none)], Some("b")),
+            (&s, &r, [("a", &none), ("b", &new)], None),
+        ];
+        for (i, (s, rules, layers, only)) in cases.into_iter().enumerate() {
+            let mut w = World::default();
+            w.sync_layers(s, &[("a", &old), ("b", &none)], &r, None, None)
+                .unwrap();
+            w.set("old", "mine\n");
+            w.sync_layers(s, &layers, rules, None, only).unwrap();
+            assert_eq!(w.text("old"), "mine\n", "case {i}");
+        }
     }
 
     #[test]

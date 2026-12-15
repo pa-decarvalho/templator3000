@@ -353,3 +353,48 @@ fn init_adopts_an_existing_project() {
     assert_eq!(tpl3k(p, &["sync"]), "Up to date.\n");
     assert_eq!(read(p, "different"), "mine\n");
 }
+
+#[test]
+fn a_changed_file_follows_an_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("tpl/.tpl3k")).unwrap();
+    fs::create_dir_all(d.join("tpl/template/src/{{ pkg }}")).unwrap();
+    fs::write(
+        d.join("tpl/.tpl3k/template.toml"),
+        "[template]\nname = \"t\"\n[questions.pkg]\ntype = \"string\"\ndefault = \"old\"\n",
+    )
+    .unwrap();
+    fs::write(
+        d.join("tpl/template/src/{{ pkg }}/main.py.j2"),
+        "name = \"{{ pkg }}\"\n\n\n\nrun()\n",
+    )
+    .unwrap();
+    let p = &d.join("proj");
+    fs::create_dir(p).unwrap();
+    tpl3k(p, &["init", "../tpl"]);
+    let mine = format!("{}mine()\n", read(p, "src/old/main.py"));
+    fs::write(p.join("src/old/main.py"), mine).unwrap();
+
+    let manifest = read(p, ".tpl3k/project.toml") + "[layers.answers]\npkg = \"new\"\n";
+    fs::write(p.join(".tpl3k/project.toml"), manifest).unwrap();
+    let out = tpl3k(p, &["diff"]);
+    assert!(
+        out.starts_with("move src/old/main.py -> src/new/main.py\n")
+            && out.contains("--- a/src/old/main.py\n+++ b/src/new/main.py\n")
+            && !out.contains("-mine()"),
+        "{out}"
+    );
+    let out = tpl3k_code(p, &["check"], 3);
+    assert_eq!(out.matches("src/new/main.py").count(), 1, "{out}");
+    assert_eq!(
+        tpl3k(p, &["sync"]),
+        "move      src/old/main.py -> src/new/main.py\nmerge     src/new/main.py\n"
+    );
+    assert_eq!(
+        read(p, "src/new/main.py"),
+        "name = \"new\"\n\n\n\nrun()\nmine()\n"
+    );
+    assert!(!p.join("src/old").exists());
+    assert_eq!(tpl3k(p, &["sync"]), "Up to date.\n");
+}

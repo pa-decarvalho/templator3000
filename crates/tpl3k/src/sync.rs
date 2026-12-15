@@ -284,7 +284,7 @@ pub fn prepare(
         // The same content as the local file: a broken marker, nothing merged.
         if let Action::Conflict { path, content, .. } | Action::Merge { path, content, .. } = action
             && local.get(path) != Some(content)
-            && let Some(file) = old.files.get(path)
+            && let Some(file) = old.files.get(plan.moved_from(path))
             && !bases.contains_key(&file.hash)
         {
             eprintln!(
@@ -391,6 +391,7 @@ fn print(plan: &Plan) {
             Action::Write { path, .. } => println!("overwrite {path} (local changes replaced)"),
             Action::Merge { path, .. } => println!("merge     {path}"),
             Action::Delete { path } => println!("delete    {path}"),
+            Action::Move { from, path } => println!("move      {from} -> {path}"),
             Action::Chmod { path, executable } => {
                 println!(
                     "chmod     {path} ({}x)",
@@ -402,6 +403,14 @@ fn print(plan: &Plan) {
             }
             Action::Skip { path, reason } => println!("keep      {path}: {reason}"),
         }
+    }
+}
+
+/// Folders left empty by a file that is gone go too.
+fn remove_empty_parents(root: &Path, file: &Path) {
+    let mut dir = file.parent();
+    while let Some(d) = dir.filter(|d| *d != root && fs::remove_dir(d).is_ok()) {
+        dir = d.parent();
     }
 }
 
@@ -438,11 +447,17 @@ fn apply(root: &Path, plan: &Plan) -> Result<()> {
                 fs::remove_file(&file)
                     .into_diagnostic()
                     .wrap_err_with(|| format!("cannot delete {}", file.display()))?;
-                // Folders left empty go too.
-                let mut dir = file.parent();
-                while let Some(d) = dir.filter(|d| *d != root && fs::remove_dir(d).is_ok()) {
-                    dir = d.parent();
-                }
+                remove_empty_parents(root, &file);
+            }
+            Action::Move { from, path } => {
+                let (from, to) = (root.join(from), root.join(path));
+                fs::create_dir_all(to.parent().unwrap_or(root))
+                    .and_then(|()| fs::rename(&from, &to))
+                    .into_diagnostic()
+                    .wrap_err_with(|| {
+                        format!("cannot move {} to {}", from.display(), to.display())
+                    })?;
+                remove_empty_parents(root, &from);
             }
             Action::Skip { .. } | Action::StillOpen { .. } => {}
         }
