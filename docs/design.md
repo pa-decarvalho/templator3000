@@ -1,7 +1,67 @@
 # Design
 
-How `tpl3k` works and why. It replaces `docs/ARCHITECTURE.md` (in French)
-section by section; that file is deleted once everything has moved (#13).
+How `tpl3k` works and why. How to use it is in the other pages.
+
+## Goals
+
+`tpl3k` generates projects from one or more templates and keeps them up to
+date. It is an alternative to Copier, for three things:
+
+| With Copier | With tpl3k |
+| --- | --- |
+| The answers live in a generated file, not meant to be edited | `.tpl3k/project.toml`, made to be edited, by hand or by the commands, is the only source of truth |
+| `copier update` needs a clean Git repository | A lock and the last rendering of each file: a 3-way merge file by file, whatever the state of Git |
+| Several templates on one project are hard to combine | Ordered layers, shared variables, one owner per file or a strategy made to share it |
+
+- Declarative: edit the manifest, then `tpl3k sync`. A question is asked only
+  when an answer is missing.
+- Idempotent: a second sync writes nothing.
+- Never destructive: a file changed locally is not overwritten silently
+  (`overwrite` says it); the worst case is a conflict to fix.
+- Predictable: `sync --dry-run` and `diff` show what would be written.
+- Runs on Linux, macOS and Windows (there, without the executable bit: #11).
+
+Not in v1:
+
+- Reading a `copier.yml`.
+- A template registry: a source is a Git repository or a local folder, with
+  one template in it.
+- Running a template's code by default: hooks, when they come (#11), are off
+  until the user trusts the source, and shown before they run.
+- `deep-merge` for YAML: the Rust crates do not keep its comments reliably.
+  Each layer writes its own file and one includes the others, see
+  [Several templates](several-templates.md).
+
+Planned in #11: migrations between versions of a template, a file that
+follows its source path when an answer renames it, hooks, environment
+variables the project allows, `init --adopt`.
+
+## Code
+
+Two crates:
+
+- `crates/tpl3k-core`: pure, no file, process or terminal. Files in memory
+  (`Tree`) come in, values come out, so the merge logic is tested without a
+  disk.
+  - `model/`: the manifest, the template, the lock.
+  - `resolve.rs`: the answers and which version a layer asks for.
+  - `render.rs`: a template and its answers to a `Tree`.
+  - `plan.rs`: the layers put together, then compared with the lock and the
+    project: a `Plan`, its `Action`s and the new lock.
+  - `deep_merge.rs`: TOML and JSON.
+- `crates/tpl3k`: the command. It reads the project and the templates (a
+  folder, or Git in `git.rs`), asks the questions, prints the plan and is
+  the only one to write.
+
+Git is the `git` command, not a library (`gix`): the user's SSH keys and
+credential helpers work as they are, and `tpl3k` asks for no credentials. Do
+not write any in a source's URL: it goes as is into the manifest and the
+lock, which are committed.
+
+Tests: the logic in `tpl3k-core`, in memory, with random cases (`proptest`)
+for the two promises that matter most, a second sync changes nothing and no
+local change is lost; the command in `crates/tpl3k/tests`, on temporary
+projects and Git repositories made from `tests/fixtures`.
 
 ## Templates
 
@@ -121,7 +181,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - `tpl3k check` (for CI) never asks; it exits with code `3` when a sync would
   change something (a file or the lock) or a conflict is open.
 - `--format json` for `status` and `check`.
-- Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift.
+- Exit codes: `0` success, `1` error, `2` conflicts to fix, `3` drift.
 - Several layers (#70): each is rendered in the manifest's order with its
   own answers, version and lock entry, then the renderings are put
   together into one target, merged with the project file by file. A path

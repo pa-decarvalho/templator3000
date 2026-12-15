@@ -1,13 +1,13 @@
 # templator3000
 
 `tpl3k`: a Rust CLI that generates and keeps projects up to date from one or
-more templates, an alternative to Copier. Design and decisions: `docs/design.md`;
-`docs/ARCHITECTURE.md` (in French) until it has moved there (#13). The work
-and the open decisions are GitHub issues; do not settle an open decision
-(label `question`) alone: ask, then note it in `docs/design.md`.
+more templates, an alternative to Copier. Design and decisions:
+`docs/design.md`. The work and the open decisions are GitHub issues; do not
+settle an open decision (label `question`) alone: ask, then note it in
+`docs/design.md`.
 
 - Cargo workspace: `crates/tpl3k-core` (pure: no `std::fs`, no
-  `std::process`, no terminal; everything through traits) and
+  `std::process`, no terminal; files in memory) and
   `crates/tpl3k` (the `tpl3k` binary, the adapters, the only writes).
 - Code, comments, help texts and names in English.
 - Keep it simple: a file, a crate or an option only when it is needed.
