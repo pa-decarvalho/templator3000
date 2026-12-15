@@ -266,11 +266,27 @@ pub fn plan(
             // file is the template's version.
             (Some(b), Some(_)) => {
                 let merged = merge(inputs.bases.get(&b.hash).map_or(&[][..], |c| c));
+                // Markers never nest: the file is left as it is, with its base, so the sync
+                // after `resolve` merges this version.
+                let local = content.expect("local");
+                let nested = match actions.last_mut() {
+                    Some(Action::Conflict {
+                        path: p,
+                        content,
+                        reason,
+                        ..
+                    }) if p == path && b.conflict && has_markers(local) => {
+                        content.clone_from(local);
+                        *reason = STILL_OPEN;
+                        true
+                    }
+                    _ => false,
+                };
                 let is_target = matches!(actions.last(),
                         Some(Action::Merge { content, .. }) if lf(content) == lf(&entry.content));
                 Entry {
                     conflict: merged.conflict || (b.conflict && !is_target),
-                    ..merged
+                    ..if nested { Entry::new(&b.hash) } else { merged }
                 }
             }
         };
@@ -774,9 +790,7 @@ pub fn resolve(
     let Some(local) = local else {
         return fail("the file is gone: `tpl3k sync --restore` writes the template's version");
     };
-    // `=======` alone is also a Markdown heading underline: the outer markers decide.
-    let marker = |l: &str| l.starts_with("<<<<<<< ") || l.starts_with(">>>>>>> ");
-    if String::from_utf8_lossy(local).lines().any(marker) {
+    if has_markers(local) {
         return fail("conflict markers are still in the file");
     }
     if file.strategy == Strategy::Append && !blocks_whole(local, &file.owners) {
@@ -787,6 +801,15 @@ pub fn resolve(
     }
     file.conflict = false;
     Ok(())
+}
+
+const STILL_OPEN: &str =
+    "still in conflict, left as it is: the template's new changes come after `tpl3k resolve`";
+
+/// `=======` alone is also a Markdown heading underline: the outer markers decide.
+fn has_markers(content: &[u8]) -> bool {
+    let marker = |l: &str| l.starts_with("<<<<<<< ") || l.starts_with(">>>>>>> ");
+    String::from_utf8_lossy(content).lines().any(marker)
 }
 
 /// Text with LF line endings, to compare files whatever their line endings.
@@ -1179,6 +1202,47 @@ mod tests {
         let v3 = tree(&[("t", "a\nb\nc\nd\n"), ("crlf", "A\nb\nc\n"), ("bin", "y")]);
         assert_eq!(w.sync(&s, &v3, &r), ["conflict t"]);
         assert!(w.text("t").starts_with("<<<<<<< local\n"));
+    }
+
+    #[test]
+    fn conflict_markers_never_nest() {
+        let s = spec("[files.i]\nstrategy = \"append\"\n");
+        let r = IndexMap::new();
+        let mut w = World::default();
+        let version = |v: &str| tree(&[("i", v), ("t", &format!("a\n{v}b\n"))]);
+        w.sync(&s, &version("1\n"), &r);
+        for path in ["i", "t"] {
+            let mine = w.text(path).replace("1\n", "mine\n");
+            w.set(path, &mine);
+        }
+        assert_eq!(
+            w.sync(&s, &version("2\n"), &r),
+            ["conflict i", "conflict t"]
+        );
+        let open = (w.text("i"), w.text("t"));
+
+        // Still open: said again, left as it is, however many times.
+        for _ in 0..2 {
+            assert_eq!(
+                w.sync(&s, &version("3\n"), &r),
+                ["conflict i", "conflict t"]
+            );
+            assert_eq!((w.text("i"), w.text("t")), open);
+            assert!(w.lock.files["t"].conflict && w.lock.files["i"].conflict);
+        }
+
+        // Fixed and resolved: the version left aside comes, against the right base.
+        for path in ["i", "t"] {
+            let text = w.text(path);
+            let (before, rest) = text.split_once("<<<<<<< local\n").unwrap();
+            let after = rest.split_once(">>>>>>> template\n").unwrap().1;
+            let fixed = format!("{before}2\n{after}");
+            w.set(path, &fixed);
+            resolve(&mut w.lock, path, Some(fixed.as_bytes()), false).unwrap();
+        }
+        assert_eq!(w.sync(&s, &version("3\n"), &r), ["write i", "write t"]);
+        assert_eq!(w.text("t"), "a\n3\nb\n");
+        assert!(!w.lock.files["t"].conflict && !w.lock.files["i"].conflict);
     }
 
     #[test]
@@ -1681,7 +1745,8 @@ mod tests {
 
     proptest! {
         /// Whatever the template versions and the local edits, a second sync in a row
-        /// writes and deletes nothing, and leaves the lock as it is.
+        /// leaves the files and the lock as they are. It may only say again that a file is
+        /// still in conflict (a version left aside, #100).
         #[test]
         fn a_second_sync_changes_nothing(
             v1 in files_strategy(),
@@ -1703,9 +1768,13 @@ mod tests {
                 w.files.remove(*p);
             }
             w.sync(&s, &as_tree(&v2), &r);
-            let lock = w.lock.clone();
+            let (lock, files) = (w.lock.clone(), w.files.clone());
             let third = w.sync(&s, &as_tree(&v2), &r);
-            prop_assert!(third.is_empty(), "{:?}", third);
+            let still_open = |a: &String| {
+                a.strip_prefix("conflict ").is_some_and(|p| lock.files[p].conflict)
+            };
+            prop_assert!(third.iter().all(still_open), "{:?}", third);
+            prop_assert_eq!(&w.files, &files);
             prop_assert_eq!(&w.lock, &lock);
         }
 

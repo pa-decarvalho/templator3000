@@ -96,6 +96,11 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   binary file changed on both sides is kept; the template's version goes to
   `<file>.tpl3k-new`. Either way the conflict stays open in the lock, and
   `sync` exits with code `2`.
+- Markers never nest (#100): a file that still has them is left as it is
+  when a new version conflicts again, and keeps its base in the lock. The
+  sync after `resolve` merges that version. A version that merges cleanly
+  around the markers is written. Rejected: refusing the whole sync, as
+  `git merge` does (one file would block the others).
 - Strategies: `merge` (default), `overwrite`, `create-only` (written once,
   never updated nor deleted), `ignore`. The template sets them per source
   file; the project's `[files."<glob>"]` rules win, the last match first.
