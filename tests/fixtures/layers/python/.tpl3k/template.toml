@@ -4,12 +4,13 @@ name = "python"
 [questions.project_name]
 type = "string"
 help = "Project name: lowercase letters, digits and dashes"
-validate = "^[a-z][a-z0-9-]+$"
+validate = "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
 default = "my-app"
 
 [questions.description]
 type = "string"
-help = "What the project does, in one line"
+help = "What the project does, in one line, without quotes or backslashes"
+validate = '^[^"\\]+$'
 default = "A new project"
 
 [questions.python_version]

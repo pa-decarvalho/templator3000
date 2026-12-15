@@ -294,10 +294,13 @@ fn base_python_and_ci() {
         tag(layer, "1.0.0");
     }
 
-    tpl3k(app, &["init", "git+../base"], 0);
+    // The name first: README.md is create-only.
+    tpl3k(app, &["init"], 0);
+    tpl3k(app, &["set", "vars.project_name=web-shop"], 0);
+    tpl3k(app, &["add", "git+../base"], 0);
     tpl3k(app, &["add", "git+../python"], 0);
     tpl3k(app, &["add", "git+../ci"], 0);
-    tpl3k(app, &["set", "vars.project_name=web-shop"], 0);
+    assert!(read(app, "README.md").starts_with("# Web Shop\n"));
     assert_eq!(tpl3k(app, &["sync"], 0), "Up to date.\n");
 
     // Each layer's part, the shared variable and the python layer's exports.
@@ -335,7 +338,7 @@ fn base_python_and_ci() {
     let files = |layer: &str| d.join(layer).join("files");
     replace(&files("base"), ".gitignore", ".env\n", ".env\n.envrc\n");
     replace(&files("base"), "README.md.j2", "# ", "# New ");
-    replace(&files("python"), "pyproject.toml.j2", "^0.9.6", "^0.12.0");
+    replace(&files("python"), "pyproject.toml.j2", "^0.12.0", "^0.14.0");
     replace(&files("ci"), "pyproject.toml.j2", "^6.0.0", "^7.0.0");
     replace(
         &files("ci"),
@@ -359,7 +362,7 @@ fn base_python_and_ci() {
     let pyproject = read(app, "pyproject.toml");
     for part in [
         "[\"httpx\"]",
-        "ruff = \"^0.12.0\"",
+        "ruff = \"^0.14.0\"",
         "pytest-cov = \"^7.0.0\"",
     ] {
         assert!(pyproject.contains(part), "{pyproject}");

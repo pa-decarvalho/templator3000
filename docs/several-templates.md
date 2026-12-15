@@ -7,13 +7,16 @@ its own releases. Their sources:
 run by tpl3k's own tests.
 
 ```console
-$ tpl3k init https://gitlab.example.com/templates/base --project web-shop
+$ tpl3k init --project web-shop
 $ cd web-shop
+$ tpl3k set vars.project_name=web-shop
+$ tpl3k add https://gitlab.example.com/templates/base
 $ tpl3k add https://gitlab.example.com/templates/python
 $ tpl3k add https://gitlab.example.com/templates/ci
 ```
 
-The manifest, with one name for all of them:
+The name is set first: the templates have a default for it, so `add` does
+not ask, and `README.md` is written only once. The manifest:
 
 ```toml
 # .tpl3k/project.toml
@@ -112,3 +115,7 @@ Each template is released on its own; `tpl3k upgrade` takes them all,
 `tpl3k upgrade ci` only one. Your own lines stay: a dependency in
 `pyproject.toml`, a line of `.gitignore` outside the blocks, a job in
 `.gitlab/ci/python.yml`.
+
+Known limit: from a fresh clone, which has no `.tpl3k/cache/`, an upgrade
+can write conflicts in the files several layers share (`.gitignore` and
+`pyproject.toml` here) when you changed them too.
