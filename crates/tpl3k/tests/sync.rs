@@ -286,3 +286,32 @@ fn says_when_a_base_is_lost() {
     fs::write(d.join("t/template/f"), "a\n3\nb\n").unwrap();
     assert_eq!(stderr(2), "");
 }
+
+#[test]
+fn one_folder_per_item() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let service = d.join("t/template/services/{% for s in services %}{{ s }}{% endfor %}");
+    fs::create_dir_all(d.join("t/.tpl3k")).unwrap();
+    fs::create_dir_all(&service).unwrap();
+    let spec = "[template]\nname = \"t\"\n[questions.services]\ntype = \"list\"\n\
+                default = [\"api\", \"web\"]\n";
+    fs::write(d.join("t/.tpl3k/template.toml"), spec).unwrap();
+    fs::write(service.join("main.py.j2"), "print(\"{{ s }}\")\n").unwrap();
+    fs::write(service.join("run.sh"), "run\n").unwrap();
+    tpl3k(d, &["init", "t"]);
+    assert_eq!(read(d, "services/api/main.py"), "print(\"api\")\n");
+    assert_eq!(read(d, "services/web/main.py"), "print(\"web\")\n");
+    assert_eq!(tpl3k(d, &["sync"]), "Up to date.\n");
+
+    // Another item, one less: its unchanged file goes, the changed one is kept.
+    fs::write(d.join("services/web/main.py"), "mine\n").unwrap();
+    let manifest = read(d, ".tpl3k/project.toml");
+    let answers = "[layers.answers]\nservices = [\"api\", \"db\"]\n";
+    fs::write(d.join(".tpl3k/project.toml"), manifest + answers).unwrap();
+    tpl3k(d, &["sync"]);
+    assert_eq!(read(d, "services/db/main.py"), "print(\"db\")\n");
+    assert_eq!(read(d, "services/web/main.py"), "mine\n");
+    assert!(!d.join("services/web/run.sh").exists());
+    assert_eq!(tpl3k(d, &["sync"]), "Up to date.\n");
+}

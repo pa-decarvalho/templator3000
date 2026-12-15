@@ -383,6 +383,9 @@ template/src/{% if use_click %}cli.py{% endif %}.j2
   a long expression is unreadable there. A `[files]` key is the source path
   as written, `{% %}` included; a `for` both in a name and in the config of
   one file is an error.
+- `for` takes Jinja's `A, B in Y` too, for a table's `items`. `Y` must give
+  a list: a text would give one file per letter. A variable that hides an
+  answer or another loop's is an error.
 - Accepted: two ways to write one condition or loop. Rejected: names only
   (Windows, readability); config only (the tree no longer shows the
   repeated folder); a loop guessed from an unknown variable in a name (a

@@ -101,9 +101,53 @@ A full example: [Several templates](several-templates.md).
   (Jinja2 syntax) and lose the suffix; the others are copied as is, so the
   `{{ }}` of a GitHub Actions or Helm file need no escaping.
 - File and folder names are always rendered: `src/{{ package_name }}/`.
-- `[files."<source path>"]`: `when` (generated only when it gives true) and
-  `strategy` (see [Strategies](project.md#strategies)).
+- `[files."<source path>"]`: `when` (generated only when it gives true),
+  `for` (see below) and `strategy` (see [Strategies](project.md#strategies)).
 - The executable bit is kept; symlinks are refused.
+
+### One file or folder per item
+
+A `{% for %}` as a file's or a folder's name gives one per item of a list:
+
+```
+template/services/{% for service in services %}{{ service }}{% endfor %}/main.py.j2
+template/k8s/{% for env in envs %}{{ env }}.yaml{% endfor %}.j2
+```
+
+With `services = ["api", "web"]` and `envs = ["dev", "prod"]`:
+
+```
+services/api/main.py
+services/web/main.py
+k8s/dev.yaml
+k8s/prod.yaml
+```
+
+- The variable (`service`) is also there in the file, in the names below the
+  folder, and in the file's `when`.
+- The loop is the whole name, an extension inside it; only `.j2` comes after.
+  Two loops in one path give every pair.
+- For a table, `{% for name, port in ports | items %}`.
+- An item removed from the list is a file no longer generated: deleted, or
+  kept when you changed it.
+- An item that gives no valid name (empty, with a `/`), two that give the
+  same one, or a variable whose name is already taken, is an error.
+
+A name that an `{% if %}` leaves empty is skipped, with all that is under it
+for a folder:
+
+```
+template/{% if use_docs %}docs{% endif %}/index.md
+```
+
+Windows forbids `| : " < > * ?` in file names, and long names are hard to
+read. With a filter or a comparison, write it in the manifest, per file:
+
+```toml
+[files."services/{{ service }}/main.py"]
+for = "service in services | reject('eq', 'legacy')"
+when = "{{ use_services }}"
+```
 
 The engine is sandboxed: no `include` of other files, no environment
 variables, and an undefined variable is an error. A value that is only
