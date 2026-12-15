@@ -16,7 +16,7 @@ pub fn read(src: &Path) -> Result<(TemplateSpec, Tree)> {
     let spec = TemplateSpec::parse(&text)?;
     let root = src.join(&spec.template.subdirectory);
     let mut tree = Tree::new();
-    if root.is_dir() {
+    if root.try_exists().into_diagnostic()? {
         walk(&root, &root, &mut tree)
             .wrap_err_with(|| format!("cannot read {}", root.display()))?;
     }
@@ -30,8 +30,9 @@ pub fn read(src: &Path) -> Result<(TemplateSpec, Tree)> {
 pub fn no_subdirectory(spec: &TemplateSpec, src: &str) -> miette::Report {
     let name = &spec.template.subdirectory;
     miette!(
-        help = "before tpl3k 0.8 the folder was files/: rename it, or set `subdirectory` under \
-                [template] in .tpl3k/template.toml",
+        help = "before tpl3k 0.8 the folder was files/. In a project: `tpl3k upgrade` to a release \
+                that has the new one (`--latest` beyond the version range). In the template: rename \
+                the folder, or set `subdirectory` under [template] in .tpl3k/template.toml",
         "{src}: no {name}/ folder, or nothing in it"
     )
 }

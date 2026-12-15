@@ -54,11 +54,19 @@ name = "python"
 subdirectory = "src/skeleton"
 ```
 
-Before tpl3k 0.8, the folder was `files/`. To update a template: rename it to
-`template/`, set `min_tool_version = "0.8"` (an older tpl3k would find
-nothing to generate, and delete the project's files) and release it. In a
-project, `tpl3k upgrade` moves to that release; tpl3k 0.8 refuses the earlier
-ones.
+It holds one file at least: a template with nothing to generate is an error.
+
+### From `files/`
+
+Before tpl3k 0.8, the folder was `files/`; 0.8 does not read it. To update a
+template: rename the folder to `template/`, set `min_tool_version = "0.8"`
+(an older tpl3k would find nothing to generate, and delete the project's
+files) and release it.
+
+In a project, `tpl3k upgrade` then moves to that release (`--latest` when it
+is beyond the manifest's range). All its templates must have migrated. Run it
+where `.tpl3k/cache/` still is, not in a fresh clone: the old release cannot
+be rendered again, so your changes would conflict with the template's.
 
 ## Questions
 
