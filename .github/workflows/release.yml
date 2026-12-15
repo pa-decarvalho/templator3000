@@ -1,5 +1,5 @@
 ---
-# Runs on pushes to main: mise run release (Releasaurus, releasaurus.toml). Its tag starts
+# Runs on pushes to main: mise run release (Releasaurus, .config/releasaurus.toml). Its tag starts
 # publish.yml.
 name: Release
 
