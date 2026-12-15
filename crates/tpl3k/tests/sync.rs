@@ -353,3 +353,90 @@ fn init_adopts_an_existing_project() {
     assert_eq!(tpl3k(p, &["sync"]), "Up to date.\n");
     assert_eq!(read(p, "different"), "mine\n");
 }
+
+/// A project `proj` of a template with `src/{{ pkg }}/main.py`, `pkg` being `Old`.
+fn project_with_a_package(d: &Path) -> std::path::PathBuf {
+    fs::create_dir_all(d.join("tpl/.tpl3k")).unwrap();
+    fs::create_dir_all(d.join("tpl/template/src/{{ pkg }}")).unwrap();
+    fs::write(
+        d.join("tpl/.tpl3k/template.toml"),
+        "[template]\nname = \"t\"\n[questions.pkg]\ntype = \"string\"\ndefault = \"Old\"\n",
+    )
+    .unwrap();
+    fs::write(
+        d.join("tpl/template/src/{{ pkg }}/main.py.j2"),
+        "name = \"{{ pkg }}\"\n\n\n\nrun()\n",
+    )
+    .unwrap();
+    let p = d.join("proj");
+    fs::create_dir(&p).unwrap();
+    tpl3k(&p, &["init", "../tpl"]);
+    let mine = format!("{}mine()\n", read(&p, "src/Old/main.py"));
+    fs::write(p.join("src/Old/main.py"), mine).unwrap();
+    p
+}
+
+fn rename_package(p: &Path, name: &str) {
+    let manifest = read(p, ".tpl3k/project.toml");
+    let manifest = format!("{manifest}[layers.answers]\npkg = \"{name}\"\n");
+    fs::write(p.join(".tpl3k/project.toml"), manifest).unwrap();
+}
+
+#[test]
+fn a_changed_file_follows_an_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = &project_with_a_package(dir.path());
+    rename_package(p, "new");
+    let out = tpl3k(p, &["diff"]);
+    assert!(
+        out.starts_with("move src/Old/main.py -> src/new/main.py\n")
+            && out.contains("--- a/src/Old/main.py\n+++ b/src/new/main.py\n")
+            && !out.contains("-mine()"),
+        "{out}"
+    );
+    assert_eq!(tpl3k(p, &["diff", "src/Old/main.py"]), out);
+    let out = tpl3k_code(p, &["check"], 3);
+    assert_eq!(out.matches("src/new/main.py").count(), 1, "{out}");
+    assert_eq!(
+        tpl3k(p, &["sync"]),
+        "move      src/Old/main.py -> src/new/main.py\nmerge     src/new/main.py\n"
+    );
+    assert_eq!(
+        read(p, "src/new/main.py"),
+        "name = \"new\"\n\n\n\nrun()\nmine()\n"
+    );
+    assert!(!p.join("src/Old").exists());
+    assert_eq!(tpl3k(p, &["sync"]), "Up to date.\n");
+}
+
+#[test]
+fn a_folder_changes_case() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = &project_with_a_package(dir.path());
+    rename_package(p, "old");
+    tpl3k(p, &["sync"]);
+    let names: Vec<_> = fs::read_dir(p.join("src"))
+        .unwrap()
+        .map(|f| f.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["old"]);
+    assert_eq!(
+        read(p, "src/old/main.py"),
+        "name = \"old\"\n\n\n\nrun()\nmine()\n"
+    );
+    assert_eq!(tpl3k(p, &["sync"]), "Up to date.\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_moved_link_keeps_its_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = &project_with_a_package(dir.path());
+    fs::rename(p.join("src/Old/main.py"), p.join("shared.py")).unwrap();
+    std::os::unix::fs::symlink("../../shared.py", p.join("src/Old/main.py")).unwrap();
+    rename_package(p, "a/b");
+    tpl3k(p, &["sync"]);
+    assert!(read(p, "src/a/b/main.py").ends_with("mine()\n"));
+    assert!(read(p, "shared.py").ends_with("mine()\n"));
+    assert!(!p.join("src/Old").exists());
+}

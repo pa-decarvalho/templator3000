@@ -51,23 +51,38 @@ pub fn diff(manifest: &Path, git: Git, path: Option<&str>) -> Result<()> {
                 }
                 continue;
             }
+            Action::Move { from, path: p } => {
+                if path.is_none_or(|wanted| wanted == p || wanted == from) {
+                    println!("move {from} -> {p}");
+                }
+                continue;
+            }
             Action::Skip { .. } | Action::StillOpen { .. } => continue,
         };
         // A binary conflict writes `<path>.tpl3k-new`: asked for `<path>`, it is shown too.
-        let shown = |wanted: &str| p == wanted || *p == format!("{wanted}.tpl3k-new");
+        // A moved file answers to both its paths.
+        let from = prepared.plan.moved_from(p);
+        let shown =
+            |wanted: &str| p == wanted || from == wanted || *p == format!("{wanted}.tpl3k-new");
         if path.is_some_and(|wanted| !shown(wanted)) {
             continue;
         }
-        let old = prepared.local.get(p).unwrap_or(&empty);
+        // Not at the old path: already moved by the user.
+        let from = if prepared.local.contains_key(from) {
+            from
+        } else {
+            p
+        };
+        let old = prepared.local.get(from).unwrap_or(&empty);
         match (std::str::from_utf8(old), std::str::from_utf8(new)) {
             (Ok(old), Ok(new)) => {
                 let mut options = diffy::DiffOptions::new();
                 options
-                    .set_original_filename(format!("a/{p}"))
+                    .set_original_filename(format!("a/{from}"))
                     .set_modified_filename(format!("b/{p}"));
                 print!("{}", options.create_patch(old, new));
             }
-            _ => println!("Binary files a/{p} and b/{p} differ"),
+            _ => println!("Binary files a/{from} and b/{p} differ"),
         }
     }
     Ok(())
@@ -134,6 +149,7 @@ fn written_path(action: &Action) -> Option<&str> {
         | Action::Merge { path, .. }
         | Action::Conflict { path, .. }
         | Action::Delete { path }
+        | Action::Move { path, .. }
         | Action::Chmod { path, .. } => Some(path),
         Action::Skip { .. } | Action::StillOpen { .. } => None,
     }

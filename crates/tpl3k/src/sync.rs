@@ -284,7 +284,7 @@ pub fn prepare(
         // The same content as the local file: a broken marker, nothing merged.
         if let Action::Conflict { path, content, .. } | Action::Merge { path, content, .. } = action
             && local.get(path) != Some(content)
-            && let Some(file) = old.files.get(path)
+            && let Some(file) = old.files.get(plan.moved_from(path))
             && !bases.contains_key(&file.hash)
         {
             eprintln!(
@@ -391,6 +391,7 @@ fn print(plan: &Plan) {
             Action::Write { path, .. } => println!("overwrite {path} (local changes replaced)"),
             Action::Merge { path, .. } => println!("merge     {path}"),
             Action::Delete { path } => println!("delete    {path}"),
+            Action::Move { from, path } => println!("move      {from} -> {path}"),
             Action::Chmod { path, executable } => {
                 println!(
                     "chmod     {path} ({}x)",
@@ -402,6 +403,41 @@ fn print(plan: &Plan) {
             }
             Action::Skip { path, reason } => println!("keep      {path}: {reason}"),
         }
+    }
+}
+
+fn move_file(root: &Path, from: &str, to: &str) -> std::io::Result<()> {
+    let (old, new) = (root.join(from), root.join(to));
+    fs::create_dir_all(new.parent().unwrap_or(root))?;
+    if from.to_lowercase() == to.to_lowercase() {
+        // macOS and Windows find a folder whatever its case, and keep the one it has: each
+        // is renamed. Where they are two folders, this fails and the file moves below.
+        let mut dir = root.to_path_buf();
+        for (a, b) in from.split('/').zip(to.split('/')) {
+            if a != b {
+                let _ = fs::rename(dir.join(a), dir.join(b));
+            }
+            dir.push(b);
+        }
+        return if old.exists() {
+            fs::rename(old, new)
+        } else {
+            Ok(())
+        };
+    }
+    if old.is_symlink() {
+        // A relative link would point elsewhere from its new folder: its content goes.
+        fs::copy(&old, &new)?;
+        return fs::remove_file(old);
+    }
+    fs::rename(old, new)
+}
+
+/// Folders left empty by a file that is gone go too.
+fn remove_empty_parents(root: &Path, file: &Path) {
+    let mut dir = file.parent();
+    while let Some(d) = dir.filter(|d| *d != root && fs::remove_dir(d).is_ok()) {
+        dir = d.parent();
     }
 }
 
@@ -438,11 +474,13 @@ fn apply(root: &Path, plan: &Plan) -> Result<()> {
                 fs::remove_file(&file)
                     .into_diagnostic()
                     .wrap_err_with(|| format!("cannot delete {}", file.display()))?;
-                // Folders left empty go too.
-                let mut dir = file.parent();
-                while let Some(d) = dir.filter(|d| *d != root && fs::remove_dir(d).is_ok()) {
-                    dir = d.parent();
-                }
+                remove_empty_parents(root, &file);
+            }
+            Action::Move { from, path } => {
+                move_file(root, from, path)
+                    .into_diagnostic()
+                    .wrap_err_with(|| format!("cannot move {from} to {path}"))?;
+                remove_empty_parents(root, &root.join(from));
             }
             Action::Skip { .. } | Action::StillOpen { .. } => {}
         }
