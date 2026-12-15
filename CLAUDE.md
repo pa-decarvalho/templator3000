@@ -19,7 +19,8 @@ and the open decisions are GitHub issues; do not settle an open decision
 - PRs are squash-merged with their title: PR titles use Conventional Commits
   (`feat: ...`, `fix: ...`); issue titles stay plain words.
 - The project is in alpha until 1.0.0: a change can break things, said in
-  the PR and the docs, never in the title (no `!`, no `BREAKING CHANGE`).
+  the PR and the docs, never in the title: a `!` or a `BREAKING CHANGE`
+  would make Releasaurus release 1.0.0.
 - [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example)
   shows every feature a template can use. A PR that adds or changes one is
   followed by a PR there (the template and its README's table), once the
