@@ -115,7 +115,3 @@ Each template is released on its own; `tpl3k upgrade` takes them all,
 `tpl3k upgrade ci` only one. Your own lines stay: a dependency in
 `pyproject.toml`, a line of `.gitignore` outside the blocks, a job in
 `.gitlab/ci/python.yml`.
-
-Known limit: from a fresh clone, which has no `.tpl3k/cache/`, an upgrade
-can write conflicts in the files several layers share (`.gitignore` and
-`pyproject.toml` here) when you changed them too.

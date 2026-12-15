@@ -248,3 +248,41 @@ fn add_set_and_remove() {
     assert!(!read(d, ".tpl3k/project.toml").contains("src = \"ci\""));
     tpl3k_code(d, &["remove", "ci"], 1);
 }
+
+#[test]
+fn says_when_a_base_is_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("t/.tpl3k")).unwrap();
+    fs::create_dir_all(d.join("t/files")).unwrap();
+    let spec = "[template]\nname = \"t\"\n[files.i]\nstrategy = \"append\"\n";
+    fs::write(d.join("t/.tpl3k/template.toml"), spec).unwrap();
+    fs::write(d.join("t/files/i"), "1\n").unwrap();
+    fs::write(d.join("t/files/f"), "a\n1\nb\n").unwrap();
+    tpl3k(d, &["init", "t"]);
+    let stderr = |code| {
+        let out = Command::cargo_bin("tpl3k")
+            .unwrap()
+            .current_dir(d)
+            .arg("sync")
+            .assert()
+            .code(code);
+        String::from_utf8(out.get_output().stderr.clone()).unwrap()
+    };
+
+    // A local folder has no old version to render again: a conflict, and a merge that puts
+    // back the block deleted here.
+    fs::remove_dir_all(d.join(".tpl3k/cache")).unwrap();
+    fs::write(d.join("f"), "a\n1\nb\nmine\n").unwrap();
+    fs::write(d.join("i"), "mine\n").unwrap();
+    fs::write(d.join("t/files/f"), "a\n2\nb\n").unwrap();
+    fs::write(d.join("t/files/i"), "2\n").unwrap();
+    let err = stderr(2);
+    assert!(err.contains("warning: f: its last version"), "{err}");
+    assert!(err.contains("warning: i: its last version"), "{err}");
+
+    // With the cache: the same kind of conflict, no warning.
+    fs::write(d.join("f"), "a\nmine\nb\n").unwrap();
+    fs::write(d.join("t/files/f"), "a\n3\nb\n").unwrap();
+    assert_eq!(stderr(2), "");
+}

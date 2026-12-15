@@ -350,6 +350,8 @@ fn base_python_and_ci() {
         tag(layer, "1.1.0");
     }
     tpl3k(app, &["outdated"], 0);
+    // From a fresh clone: the bases of the shared files are rebuilt too.
+    clone_only(app);
     let out = tpl3k(app, &["upgrade"], 0);
     assert!(!out.contains("conflict"), "{out}");
 
