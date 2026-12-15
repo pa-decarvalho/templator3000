@@ -58,6 +58,12 @@ pub enum Action {
         executable: bool,
         reason: &'static str,
     },
+    /// A conflict not fixed yet, or a broken block marker, and the template changed: nothing
+    /// written.
+    StillOpen {
+        path: String,
+        reason: &'static str,
+    },
     Delete {
         path: String,
     },
@@ -86,7 +92,7 @@ impl Plan {
     pub fn has_conflicts(&self) -> bool {
         self.actions
             .iter()
-            .any(|a| matches!(a, Action::Conflict { .. }))
+            .any(|a| matches!(a, Action::Conflict { .. } | Action::StillOpen { .. }))
     }
 }
 
@@ -266,27 +272,36 @@ pub fn plan(
             // file is the template's version.
             (Some(b), Some(_)) => {
                 let merged = merge(inputs.bases.get(&b.hash).map_or(&[][..], |c| c));
-                // Markers never nest: the file is left as it is, with its base, so the sync
-                // after `resolve` merges this version.
-                let local = content.expect("local");
-                let nested = match actions.last_mut() {
-                    Some(Action::Conflict {
-                        path: p,
-                        content,
+                // Markers never nest, and a block without its own is not merged: the file and its
+                // lock entry are left as they are, so the sync after `resolve` merges this version.
+                if let Some(Action::Conflict {
+                    path: p, reason, ..
+                }) = actions.last()
+                    && p == path
+                    && (*reason == MARKERS || b.conflict && has_markers(content.expect("local")))
+                {
+                    let reason = if *reason == MARKERS {
+                        MARKERS
+                    } else {
+                        STILL_OPEN
+                    };
+                    actions.pop();
+                    actions.push(Action::StillOpen {
+                        path: path.clone(),
                         reason,
-                        ..
-                    }) if p == path && b.conflict && has_markers(local) => {
-                        content.clone_from(local);
-                        *reason = STILL_OPEN;
-                        true
-                    }
-                    _ => false,
-                };
+                    });
+                    let open = LockFile {
+                        conflict: true,
+                        ..b.clone()
+                    };
+                    files.insert(path.clone(), open);
+                    continue;
+                }
                 let is_target = matches!(actions.last(),
                         Some(Action::Merge { content, .. }) if lf(content) == lf(&entry.content));
                 Entry {
                     conflict: merged.conflict || (b.conflict && !is_target),
-                    ..if nested { Entry::new(&b.hash) } else { merged }
+                    ..merged
                 }
             }
         };
@@ -1060,7 +1075,7 @@ mod tests {
                     Action::Delete { path } => {
                         self.files.remove(path);
                     }
-                    Action::Skip { .. } | Action::Chmod { .. } => {}
+                    Action::Skip { .. } | Action::StillOpen { .. } | Action::Chmod { .. } => {}
                 }
             }
             let rendered = layers.iter().flat_map(|(_, t)| t.values());
@@ -1094,6 +1109,7 @@ mod tests {
                 Action::Write { path, .. } => format!("overwrite {path}"),
                 Action::Merge { path, .. } => format!("merge {path}"),
                 Action::Conflict { path, .. } => format!("conflict {path}"),
+                Action::StillOpen { path, .. } => format!("open {path}"),
                 Action::Delete { path } => format!("delete {path}"),
                 Action::Skip { path, .. } => format!("skip {path}"),
                 Action::Chmod { path, executable } => format!("chmod {path} {executable}"),
@@ -1223,13 +1239,19 @@ mod tests {
 
         // Still open: said again, left as it is, however many times.
         for _ in 0..2 {
-            assert_eq!(
-                w.sync(&s, &version("3\n"), &r),
-                ["conflict i", "conflict t"]
-            );
+            assert_eq!(w.sync(&s, &version("3\n"), &r), ["open i", "open t"]);
             assert_eq!((w.text("i"), w.text("t")), open);
             assert!(w.lock.files["t"].conflict && w.lock.files["i"].conflict);
         }
+
+        // A layer added to `i` meanwhile: its block is not there, so the lock does not say so.
+        let layers = version("3\n");
+        let other = tree(&[("i", "other\n")]);
+        let p = w
+            .sync_layers(&s, &[("t", &layers), ("o", &other)], &r, None, None)
+            .unwrap();
+        assert_eq!(kinds(&p), ["open i", "open t"]);
+        assert_eq!(w.lock.files["i"].owners, ["t"]);
 
         // Fixed and resolved: the version left aside comes, against the right base.
         for path in ["i", "t"] {
@@ -1243,6 +1265,24 @@ mod tests {
         assert_eq!(w.sync(&s, &version("3\n"), &r), ["write i", "write t"]);
         assert_eq!(w.text("t"), "a\n3\nb\n");
         assert!(!w.lock.files["t"].conflict && !w.lock.files["i"].conflict);
+    }
+
+    #[test]
+    fn a_broken_block_does_not_lose_the_templates_change() {
+        let s = spec("[files.i]\nstrategy = \"append\"\n");
+        let r = IndexMap::new();
+        let mut w = World::default();
+        w.sync(&s, &tree(&[("i", "1\n")]), &r);
+        let whole = w.text("i");
+        w.set("i", &whole.replace("# <<< tpl3k:", "# tpl3k:"));
+        let v2 = tree(&[("i", "2\n")]);
+        assert_eq!(w.sync(&s, &v2, &r), ["open i"]);
+        assert!(w.lock.files["i"].conflict);
+
+        w.set("i", &whole);
+        resolve(&mut w.lock, "i", Some(whole.as_bytes()), false).unwrap();
+        assert_eq!(w.sync(&s, &v2, &r), ["write i"]);
+        assert!(w.text("i").contains("\n2\n"));
     }
 
     #[test]
@@ -1547,7 +1587,7 @@ mod tests {
         let p = w
             .sync_layers(&s, &[("base", &a2), ("my b", &b1)], &r, None, None)
             .unwrap();
-        assert_eq!(kinds(&p), ["conflict g"]);
+        assert_eq!(kinds(&p), ["open g"]);
         assert_eq!(w.text("g"), only_b);
         let err = resolve(&mut w.lock, "g", Some(only_b.as_bytes()), false).unwrap_err();
         assert!(matches!(err, Error::CannotResolve { .. }), "{err}");
@@ -1771,7 +1811,7 @@ mod tests {
             let (lock, files) = (w.lock.clone(), w.files.clone());
             let third = w.sync(&s, &as_tree(&v2), &r);
             let still_open = |a: &String| {
-                a.strip_prefix("conflict ").is_some_and(|p| lock.files[p].conflict)
+                a.strip_prefix("open ").is_some_and(|p| lock.files[p].conflict)
             };
             prop_assert!(third.iter().all(still_open), "{:?}", third);
             prop_assert_eq!(&w.files, &files);

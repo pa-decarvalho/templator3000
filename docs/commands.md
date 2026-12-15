@@ -35,5 +35,5 @@ Coming: `init --adopt` for an existing project ([#11](https://github.com/pa-deca
 | --- | --- |
 | `0` | Success |
 | `1` | Error |
-| `2` | Conflicts written (`sync`, `upgrade`) |
+| `2` | Conflicts to fix (`sync`, `upgrade`) |
 | `3` | Drift or an open conflict (`check`) |

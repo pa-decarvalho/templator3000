@@ -97,8 +97,9 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   `<file>.tpl3k-new`. Either way the conflict stays open in the lock, and
   `sync` exits with code `2`.
 - Markers never nest (#100): a file that still has them is left as it is
-  when a new version conflicts again, and keeps its base in the lock. The
-  sync after `resolve` merges that version. A version that merges cleanly
+  when a new version conflicts again, and so is its lock entry. The sync
+  after `resolve` merges that version; from a fresh clone it has no base, as
+  the lock's commit has moved on: fix conflicts before the next upgrade. A version that merges cleanly
   around the markers is written. Rejected: refusing the whole sync, as
   `git merge` does (one file would block the others).
 - Strategies: `merge` (default), `overwrite`, `create-only` (written once,

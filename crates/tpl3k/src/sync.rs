@@ -367,7 +367,7 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
         write_atomic(&root.join(LOCK), plan.lock.to_string().as_bytes(), false)?;
     }
     if plan.has_conflicts() {
-        println!("Conflicts written: fix the files, then run `tpl3k resolve <path>`.");
+        println!("Open conflicts: fix the files, then run `tpl3k resolve <path>`.");
     }
     Ok(plan.has_conflicts())
 }
@@ -397,7 +397,9 @@ fn print(plan: &Plan) {
                     if *executable { "+" } else { "-" }
                 )
             }
-            Action::Conflict { path, reason, .. } => println!("conflict  {path}: {reason}"),
+            Action::Conflict { path, reason, .. } | Action::StillOpen { path, reason } => {
+                println!("conflict  {path}: {reason}")
+            }
             Action::Skip { path, reason } => println!("keep      {path}: {reason}"),
         }
     }
@@ -442,7 +444,7 @@ fn apply(root: &Path, plan: &Plan) -> Result<()> {
                     dir = d.parent();
                 }
             }
-            Action::Skip { .. } => {}
+            Action::Skip { .. } | Action::StillOpen { .. } => {}
         }
     }
     Ok(())
