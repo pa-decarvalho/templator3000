@@ -239,7 +239,6 @@ impl fmt::Display for ManifestFile {
 mod tests {
     use super::*;
 
-    // The example of docs/ARCHITECTURE.md.
     const EXAMPLE: &str = r#"# Shared values, visible to every layer that declares a question with the same name
 [vars]
 project_name = "my-app"
