@@ -100,7 +100,7 @@ enum Command {
     Render { src: PathBuf, dest: PathBuf },
 }
 
-/// Exit codes: 0 success, 1 error, 2 conflicts written, 3 drift found by `check`.
+/// Exit codes: 0 success, 1 error, 2 conflicts to fix, 3 drift found by `check`.
 fn main() -> Result<ExitCode> {
     run(Cli::parse()).map(ExitCode::from)
 }

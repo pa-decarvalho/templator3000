@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc d365e5586920aa7fd184dc4f0e2b0b815bfb595d1f2427ed310fb82a319bacbf # shrinks to v1 = [("a", "x\ny\nz\n")], v2 = [("a", "y\n")], before = [("a", "x\n")], edits = [("a", "x\ny\n")], removed = []
+cc 54b091a408755944f344c85e044a611216de05aa12bcee2c09ca309d476ffddd # shrinks to v1 = [("b", "x\nx\n")], v2 = [("b", "")], before = [("b", "x\n")], edits = [], removed = []

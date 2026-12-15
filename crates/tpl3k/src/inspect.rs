@@ -51,7 +51,7 @@ pub fn diff(manifest: &Path, git: Git, path: Option<&str>) -> Result<()> {
                 }
                 continue;
             }
-            Action::Skip { .. } => continue,
+            Action::Skip { .. } | Action::StillOpen { .. } => continue,
         };
         // A binary conflict writes `<path>.tpl3k-new`: asked for `<path>`, it is shown too.
         let shown = |wanted: &str| p == wanted || *p == format!("{wanted}.tpl3k-new");
@@ -135,6 +135,6 @@ fn written_path(action: &Action) -> Option<&str> {
         | Action::Conflict { path, .. }
         | Action::Delete { path }
         | Action::Chmod { path, .. } => Some(path),
-        Action::Skip { .. } => None,
+        Action::Skip { .. } | Action::StillOpen { .. } => None,
     }
 }
