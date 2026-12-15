@@ -559,6 +559,37 @@ fn blocks_whole(content: &[u8], names: &[String]) -> bool {
     })
 }
 
+/// A file not followed until now may hold a layer's lines already, without markers: they
+/// become its block where they are, rather than being there twice.
+fn claim_blocks(parts: &mut Vec<Segment>, blocks: &[(&str, String)]) {
+    let ended = |s: &str| format!("{}\n", s.strip_suffix('\n').unwrap_or(s));
+    for (name, content) in blocks {
+        if content.trim().is_empty() || block(parts, name).is_some() {
+            continue;
+        }
+        let lines = ended(content);
+        let found = parts.iter().enumerate().find_map(|(i, part)| {
+            let Segment::Text(text) = part else {
+                return None;
+            };
+            let text = ended(text);
+            let at = text
+                .match_indices(&lines)
+                .map(|(at, _)| at)
+                .find(|&at| at == 0 || text[..at].ends_with('\n'))?;
+            let (before, after) = (text[..at].to_owned(), text[at + lines.len()..].to_owned());
+            Some((i, before, after))
+        });
+        if let Some((i, before, after)) = found {
+            let claimed = Segment::Block((*name).to_owned(), content.clone());
+            parts.splice(
+                i..=i,
+                [Segment::Text(before), claimed, Segment::Text(after)],
+            );
+        }
+    }
+}
+
 /// append's merge, when the file changed on both sides. The user's lines outside the blocks
 /// stay as they are; each block is merged with its own base; a new layer's block goes after
 /// the last block (or at the end); a removed layer's block is dropped when unchanged, else
@@ -577,7 +608,10 @@ fn merge_append(
         return (action, conflict, false);
     }
     let base_of = |name: &str| block(&based, name);
-    let parsed = split_blocks(&lf(local));
+    let mut parsed = split_blocks(&lf(local));
+    if let (true, Some(parts)) = (base.is_empty(), &mut parsed) {
+        claim_blocks(parts, blocks);
+    }
     let parts = parsed.as_deref().unwrap_or_default();
     let present: Vec<&str> = parts
         .iter()
@@ -1612,6 +1646,26 @@ mod tests {
         let text = w.text("g");
         assert_eq!(text.matches("a\n").count(), 1, "{text}");
         assert!(text.contains("local\n"), "{text}");
+
+        // Not followed until now, with a layer's lines in it: marked in place, not added twice.
+        let two = tree(&[("g", "a\nb\n")]);
+        let wrapped = wrap("base", "a\nb\n");
+        for (local, expected) in [
+            ("a\nb\n", wrapped.clone()),
+            ("a\nb", wrapped.clone()),
+            ("mine\na\nb\nmore\n", format!("mine\n{wrapped}more\n")),
+            // Not whole lines, or not all of them: the user's.
+            ("xa\nb\n", format!("xa\nb\n{wrapped}")),
+            ("a\n", format!("a\n{wrapped}")),
+        ] {
+            let mut w = World::default();
+            w.set("g", local);
+            let layers = [("base", &two)];
+            w.sync_layers(&s, &layers, &r, None, None).unwrap();
+            assert_eq!(w.text("g"), expected, "{local:?}");
+            let p = w.sync_layers(&s, &layers, &r, None, None).unwrap();
+            assert!(p.actions.is_empty(), "{:?}", kinds(&p));
+        }
 
         // A template's own marker line, or bytes that are not UTF-8: refused.
         let mut w = World::default();

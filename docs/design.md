@@ -34,7 +34,7 @@ Not in v1:
 
 Planned in #11: migrations between versions of a template, a file that
 follows its source path when an answer renames it, hooks, environment
-variables the project allows, `init --adopt`.
+variables the project allows.
 
 ## Code
 
@@ -191,6 +191,10 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - `sync --layer <name>` still renders every layer, so a collision is found,
   but writes only that layer's files; the other layers' files and lock
   entries stay as they were.
+
+- A project that already exists needs no option (#109): its files have no
+  base, so the "new" rows of the table apply. Rejected: `init --adopt`, a
+  second way to do the same.
 
 ## Git sources
 
@@ -414,7 +418,9 @@ surprising for an unknown one).
   added or removed. The user's lines outside the blocks are kept as they
   are; each block is merged with its own base (the last composed file, in
   the cache); a new layer's block goes after the last block, or at the end
-  of a file that has none (a `.gitignore` already there). Layers that give
+  of a file that has none (a `.gitignore` already there). When that file
+  holds the layer's lines already, they become its block where they are
+  (#109). Layers that give
   the file different strategies are an error unless the project sets one.
 
 ### Loops and conditions: in the names first, the config for the rest (#91)

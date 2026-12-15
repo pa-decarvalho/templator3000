@@ -15,7 +15,7 @@
 | `check` | Fail (exit 3) on drift or an open conflict, for CI |
 | `render <src> <dest>` | Render a local template once, no manifest or lock; never overwrites a file |
 
-Coming: `init --adopt` for an existing project ([#11](https://github.com/pa-decarvalho/tpl3k/issues/11)).
+`init` on a project that already has files: [Adopt an existing project](adopt.md).
 
 ## Options
 

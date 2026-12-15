@@ -100,7 +100,10 @@ conflict is open.
 
 `--format json` for `status`, `outdated` and `check`; `--offline` never
 fetches. Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift
-or an open conflict (`check`). Coming: `init --adopt` for an existing project ([#11](https://github.com/pa-decarvalho/tpl3k/issues/11)).
+or an open conflict (`check`).
+
+A project that already exists, made with Copier or by hand:
+[Adopt an existing project](https://github.com/pa-decarvalho/tpl3k/blob/main/docs/adopt.md).
 
 ## The project manifest
 

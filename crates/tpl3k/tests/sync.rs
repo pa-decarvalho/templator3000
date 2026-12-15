@@ -315,3 +315,41 @@ fn one_folder_per_item() {
     assert!(!d.join("services/web/run.sh").exists());
     assert_eq!(tpl3k(d, &["sync"]), "Up to date.\n");
 }
+
+#[test]
+fn init_adopts_an_existing_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("tpl/.tpl3k")).unwrap();
+    fs::create_dir_all(d.join("tpl/template")).unwrap();
+    let rules = "[template]\nname = \"t\"\n\
+        [files.once]\nstrategy = \"create-only\"\n\
+        [files.shared]\nstrategy = \"append\"\n";
+    fs::write(d.join("tpl/.tpl3k/template.toml"), rules).unwrap();
+    for name in ["new", "same", "different", "once", "shared"] {
+        fs::write(d.join("tpl/template").join(name), "template\n").unwrap();
+    }
+    let p = &d.join("proj");
+    fs::create_dir(p).unwrap();
+    fs::write(p.join("same"), "template\n").unwrap();
+    for name in ["different", "once", "shared", "other"] {
+        fs::write(p.join(name), "mine\n").unwrap();
+    }
+
+    tpl3k_code(p, &["init", "../tpl"], 2);
+    assert_eq!(read(p, "new"), "template\n");
+    assert_eq!(read(p, "same"), "template\n");
+    assert_eq!(read(p, "once"), "mine\n");
+    assert_eq!(read(p, "other"), "mine\n");
+    assert!(read(p, "shared").starts_with("mine\n# >>> tpl3k:tpl "));
+    assert_eq!(
+        read(p, "different"),
+        "<<<<<<< local\nmine\n=======\ntemplate\n>>>>>>> template\n"
+    );
+
+    // Our version kept whole: the next sync leaves it alone.
+    fs::write(p.join("different"), "mine\n").unwrap();
+    tpl3k(p, &["resolve", "different"]);
+    assert_eq!(tpl3k(p, &["sync"]), "Up to date.\n");
+    assert_eq!(read(p, "different"), "mine\n");
+}
