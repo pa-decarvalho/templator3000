@@ -19,11 +19,9 @@
   <a href="https://github.com/pa-decarvalho/tpl3k/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
-> [!WARNING]
-> **Alpha.** Until 1.0.0, any release can change or remove features, in the
-> commands, the files in `.tpl3k/` and the templates. Read the
-> [changelog](https://github.com/pa-decarvalho/tpl3k/blob/main/CHANGELOG.md)
-> before you update.
+> **Alpha**: until 1.0.0, any release can change or remove features, in the
+> commands, the files in `.tpl3k/` and the templates. Pin the version you
+> use, in CI first.
 
 `tpl3k` renders a template into your project, records what it wrote in a
 lock file, and on the next template release merges the changes into the

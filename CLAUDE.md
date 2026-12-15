@@ -23,7 +23,9 @@ and the open decisions are GitHub issues; do not settle an open decision
 - [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example)
   shows every feature a template can use. A PR that adds or changes one is
   followed by a PR there (the template and its README's table), once the
-  tpl3k release that has it is published; the user decides its release.
+  tpl3k release that has it is published. When the change breaks the
+  example, that PR is ready before the release. The user decides both
+  releases.
 - Tools in `.mise/config.toml`, tasks in `.mise/tasks/<tool>/<stage>`
   (`mise run cargo:lint`); `mise run lint` (rustfmt, Clippy, typos)
   and `mise run test` before finishing; CI (`.github/workflows/`) runs them
