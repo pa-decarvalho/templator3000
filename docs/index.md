@@ -10,10 +10,8 @@ files you have edited since: your edits stay, conflicts are marked like Git's.
 An alternative to [Copier](https://copier.readthedocs.io/), in one binary,
 with no Python to install.
 
-!!! note "Early days"
-    Several templates can be stacked on one project, as layers; shared
-    variables between them, `append` and `deep-merge` are coming with
-    [#10](https://github.com/pa-decarvalho/tpl3k/issues/10).
+Several templates can be stacked on one project, as layers, and share
+variables and files: see [Several templates](several-templates.md).
 
 ## Install
 

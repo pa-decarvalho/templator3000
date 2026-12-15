@@ -44,7 +44,8 @@ owner = "python"   # only this layer writes it; the others' version is dropped
 On a glob, `owner` settles only the paths several layers render. Remove a
 layer from the manifest and the next sync deletes its files you have not
 changed, and keeps and reports the others. `sync --layer <name>` writes only
-that layer's files.
+that layer's files. A full example:
+[Several templates](several-templates.md).
 
 ## Answers
 

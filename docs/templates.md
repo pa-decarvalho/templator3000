@@ -67,6 +67,7 @@ error, before anything is written. `layers` is reserved: no question or
 computed value takes that name. A layer name with a `-` is read with
 brackets: `layers["python-template"].package_name`. `tpl3k render` renders
 one template alone: a template that reads `layers` is tried in a project.
+A full example: [Several templates](several-templates.md).
 
 ## Files
 
