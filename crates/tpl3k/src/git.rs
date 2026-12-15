@@ -11,6 +11,8 @@ use tpl3k_core::model::{FileEntry, Layer, TemplateSpec, Tree};
 use tpl3k_core::plan;
 use tpl3k_core::resolve::{self, Wanted};
 
+use crate::template;
+
 /// The global options that touch Git.
 #[derive(Clone, Copy)]
 pub struct Git {
@@ -121,11 +123,11 @@ impl Repo {
         Ok(String::from_utf8_lossy(&commit).trim().to_owned())
     }
 
-    /// `.tpl3k/template.toml` and `files/` at `commit`; the executable bit is Git's mode `100755`.
+    /// `.tpl3k/template.toml` and its `subdirectory` at `commit`; the executable bit is Git's mode `100755`.
     pub fn read(&self, commit: &str) -> Result<(TemplateSpec, Tree)> {
         let listing = self.git(&["ls-tree", "-r", "-z", "--full-tree", commit])?;
         let mut spec = None;
-        let mut entries = Vec::new();
+        let mut listed = Vec::new();
         for line in listing.split(|b| *b == 0).filter(|l| !l.is_empty()) {
             let line = std::str::from_utf8(line)
                 .map_err(|_| miette!("{}: a path is not UTF-8", self.shown))?;
@@ -136,33 +138,41 @@ impl Repo {
             let (mode, id) = (meta.next().unwrap_or(""), meta.nth(1).unwrap_or(""));
             if path == ".tpl3k/template.toml" {
                 spec = Some(id.to_owned());
-            } else if let Some(source) = path.strip_prefix("files/") {
-                if mode != "100644" && mode != "100755" {
-                    bail!(
-                        "{}: files/{source}: only plain files are supported (mode {mode})",
-                        self.shown
-                    );
-                }
-                entries.push((source.to_owned(), id.to_owned(), mode == "100755"));
             }
+            listed.push((path, id, mode));
         }
         let spec =
             spec.ok_or_else(|| miette!("{}: no .tpl3k/template.toml at {commit}", self.shown))?;
-        let ids: Vec<&str> = std::iter::once(spec.as_str())
-            .chain(entries.iter().map(|e| e.1.as_str()))
-            .collect();
-        let mut contents = self.blobs(&ids)?.into_iter();
-        let spec = contents.next().expect("one blob per id");
+        let spec = self.blobs(&[&spec])?.remove(0);
         let spec = String::from_utf8(spec)
             .map_err(|_| miette!("{}: .tpl3k/template.toml is not UTF-8", self.shown))?;
         let spec = TemplateSpec::parse(&spec)?;
-        let tree = entries
-            .into_iter()
-            .zip(contents)
-            .map(|((source, _, executable), content)| {
+        let prefix = format!("{}/", spec.template.subdirectory);
+        listed.retain(|(path, _, _)| path.starts_with(&prefix));
+        if listed.is_empty() {
+            return Err(template::no_subdirectory(
+                &spec,
+                &format!("{} at {commit}", self.shown),
+            ));
+        }
+        if let Some((path, _, mode)) = listed
+            .iter()
+            .find(|(_, _, mode)| !matches!(*mode, "100644" | "100755"))
+        {
+            bail!(
+                "{}: {path}: only plain files are supported (mode {mode})",
+                self.shown
+            );
+        }
+        let ids: Vec<&str> = listed.iter().map(|(_, id, _)| *id).collect();
+        let tree = listed
+            .iter()
+            .zip(self.blobs(&ids)?)
+            .map(|((path, _, mode), content)| {
+                let source = path[prefix.len()..].to_owned();
                 let entry = FileEntry {
                     content,
-                    executable,
+                    executable: *mode == "100755",
                     source: source.clone(),
                 };
                 (source, entry)

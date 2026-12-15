@@ -14,10 +14,26 @@ pub fn read(src: &Path) -> Result<(TemplateSpec, Tree)> {
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot read {}", spec_path.display()))?;
     let spec = TemplateSpec::parse(&text)?;
-    let root = src.join("files");
+    let root = src.join(&spec.template.subdirectory);
     let mut tree = Tree::new();
-    walk(&root, &root, &mut tree).wrap_err_with(|| format!("cannot read {}", root.display()))?;
+    if root.is_dir() {
+        walk(&root, &root, &mut tree)
+            .wrap_err_with(|| format!("cannot read {}", root.display()))?;
+    }
+    if tree.is_empty() {
+        return Err(no_subdirectory(&spec, &src.display().to_string()));
+    }
     Ok((spec, tree))
+}
+
+/// An error, never an empty template: a sync would delete the project's files.
+pub fn no_subdirectory(spec: &TemplateSpec, src: &str) -> miette::Report {
+    let name = &spec.template.subdirectory;
+    miette!(
+        help = "before tpl3k 0.8 the folder was files/: rename it, or set `subdirectory` under \
+                [template] in .tpl3k/template.toml",
+        "{src}: no {name}/ folder, or nothing in it"
+    )
 }
 
 fn walk(root: &Path, dir: &Path, tree: &mut Tree) -> Result<()> {

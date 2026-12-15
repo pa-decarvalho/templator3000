@@ -27,7 +27,7 @@ Then `tpl3k --version`.
 ## How it works
 
 - A template is a Git repository (or a folder) with `.tpl3k/template.toml`,
-  its questions, and `files/`, what it generates: [Write a template](templates.md).
+  its questions, and `template/`, what it generates: [Write a template](templates.md).
 - A project says which template, which version range and which answers in
   `.tpl3k/project.toml`, and `tpl3k` records what it generated in
   `.tpl3k/project.lock`: [The project](project.md).

@@ -8,7 +8,7 @@ use minijinja::{Environment, UndefinedBehavior};
 use crate::Error;
 use crate::model::{FileEntry, TemplateSpec, Tree};
 
-/// Renders `files` (keyed by source path in `files/`) with the resolved `answers`, and the
+/// Renders `files` (keyed by source path in `template/`) with the resolved `answers`, and the
 /// template's exports. `layers`: the earlier layers' exports, by layer name.
 /// Only `.j2` files go through the engine, which drops the suffix; the others are copied as
 /// is. Paths are rendered too, then checked: relative, inside the project.

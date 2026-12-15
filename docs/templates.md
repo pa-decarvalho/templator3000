@@ -4,7 +4,8 @@ A template is a Git repository (or a folder) with:
 
 - `.tpl3k/template.toml`: its name, its questions, its computed values and
   its per-file rules;
-- `files/`: what it generates, as it will be in the project.
+- `template/`: what it generates, as it will be in the project. The rest of
+  the repository (its README, its CI) stays out of the projects.
 
 Its releases are its `X.Y.Z` tags (`v` optional). A full example:
 [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example).
@@ -41,6 +42,23 @@ package_name = "{{ package_name }}"
 [files."src/{{ package_name }}/cli.py"]   # the source path, without .j2
 when = "{{ use_click }}"   # generated only when true
 ```
+
+## The generated folder
+
+`template/` by default; another one with `subdirectory`, a path inside the
+repository:
+
+```toml
+[template]
+name = "python"
+subdirectory = "src/skeleton"
+```
+
+Before tpl3k 0.8, the folder was `files/`. To update a template: rename it to
+`template/`, set `min_tool_version = "0.8"` (an older tpl3k would find
+nothing to generate, and delete the project's files) and release it. In a
+project, `tpl3k upgrade` moves to that release; tpl3k 0.8 refuses the earlier
+ones.
 
 ## Questions
 

@@ -35,12 +35,12 @@ fn git(dir: &Path, args: &[&str]) {
 /// Commits the template with `line` in hello.txt, tagged `tag`.
 fn release(repo: &Path, line: &str, tag: &str) {
     fs::write(
-        repo.join("files/hello.txt.j2"),
+        repo.join("template/hello.txt.j2"),
         format!("{{{{ greeting }}}}\n-\n-\n{line}\n"),
     )
     .unwrap();
     git(repo, &["add", "."]);
-    git(repo, &["add", "--chmod=+x", "files/run.sh"]);
+    git(repo, &["add", "--chmod=+x", "template/run.sh"]);
     git(repo, &["commit", "-qm", tag]);
     git(repo, &["tag", tag]);
 }
@@ -71,14 +71,14 @@ fn read(dir: &Path, path: &str) -> String {
 fn syncs_from_a_git_template() {
     let dir = tempfile::tempdir().unwrap();
     let (repo, project) = (dir.path().join("tpl"), dir.path().join("project"));
-    fs::create_dir_all(repo.join("files")).unwrap();
+    fs::create_dir_all(repo.join("template")).unwrap();
     fs::create_dir_all(repo.join(".tpl3k")).unwrap();
     fs::create_dir(&project).unwrap();
     let src = repo.to_string_lossy().replace('\\', "/");
     let spec =
         "[template]\nname = \"t\"\n[questions.greeting]\ntype = \"string\"\ndefault = \"hello\"\n";
     fs::write(repo.join(".tpl3k/template.toml"), spec).unwrap();
-    fs::write(repo.join("files/run.sh"), "echo hi\n").unwrap();
+    fs::write(repo.join("template/run.sh"), "echo hi\n").unwrap();
     git(&repo, &["init", "-q"]);
     release(&repo, "v1.0", "v1.0.0");
     release(&repo, "v1.1", "v1.1.0");
@@ -122,7 +122,7 @@ fn syncs_from_a_git_template() {
     assert_eq!(read(&project, "hello.txt"), "hi\n-\n-\nv1.2\n");
 
     // A release that only takes the executable bit off run.sh.
-    git(&repo, &["update-index", "--chmod=-x", "files/run.sh"]);
+    git(&repo, &["update-index", "--chmod=-x", "template/run.sh"]);
     git(&repo, &["commit", "-qm", "v1.3.0"]);
     git(&repo, &["tag", "v1.3.0"]);
     manifest(&project, &src, "^1.3");
@@ -159,14 +159,14 @@ fn syncs_from_a_git_template() {
 fn outdated_and_upgrade() {
     let dir = tempfile::tempdir().unwrap();
     let (repo, project) = (dir.path().join("tpl"), dir.path().join("project"));
-    fs::create_dir_all(repo.join("files")).unwrap();
+    fs::create_dir_all(repo.join("template")).unwrap();
     fs::create_dir_all(repo.join(".tpl3k")).unwrap();
     fs::create_dir(&project).unwrap();
     let src = repo.to_string_lossy().replace('\\', "/");
     let spec =
         "[template]\nname = \"t\"\n[questions.greeting]\ntype = \"string\"\ndefault = \"hello\"\n";
     fs::write(repo.join(".tpl3k/template.toml"), spec).unwrap();
-    fs::write(repo.join("files/run.sh"), "echo hi\n").unwrap();
+    fs::write(repo.join("template/run.sh"), "echo hi\n").unwrap();
     git(&repo, &["init", "-q"]);
     release(&repo, "v1.0", "v1.0.0");
     manifest(&project, &src, "^1");
@@ -206,7 +206,7 @@ fn outdated_and_upgrade() {
     let text = format!("[[layers]]\nsrc = \"git+{src}\"\n");
     fs::write(project.join(".tpl3k/project.toml"), text).unwrap();
     tpl3k(&project, &["sync"], 0);
-    fs::write(repo.join("files/run.sh"), "echo new\n").unwrap();
+    fs::write(repo.join("template/run.sh"), "echo new\n").unwrap();
     git(&repo, &["commit", "-qam", "next"]);
     let out = tpl3k(&project, &["outdated"], 0);
     assert!(
@@ -219,14 +219,14 @@ fn outdated_and_upgrade() {
 fn init_pins_the_major_version() {
     let dir = tempfile::tempdir().unwrap();
     let (repo, project) = (dir.path().join("tpl"), dir.path().join("project"));
-    fs::create_dir_all(repo.join("files")).unwrap();
+    fs::create_dir_all(repo.join("template")).unwrap();
     fs::create_dir_all(repo.join(".tpl3k")).unwrap();
     fs::create_dir(&project).unwrap();
     let src = format!("git+{}", repo.to_string_lossy().replace('\\', "/"));
     let spec =
         "[template]\nname = \"t\"\n[questions.greeting]\ntype = \"string\"\ndefault = \"hello\"\n";
     fs::write(repo.join(".tpl3k/template.toml"), spec).unwrap();
-    fs::write(repo.join("files/run.sh"), "echo hi\n").unwrap();
+    fs::write(repo.join("template/run.sh"), "echo hi\n").unwrap();
     git(&repo, &["init", "-q"]);
     release(&repo, "v1.0", "v1.0.0");
 
@@ -335,7 +335,7 @@ fn base_python_and_ci() {
     );
 
     // A release of each template.
-    let files = |layer: &str| d.join(layer).join("files");
+    let files = |layer: &str| d.join(layer).join("template");
     replace(&files("base"), ".gitignore", ".env\n", ".env\n.envrc\n");
     replace(&files("base"), "README.md.j2", "# ", "# New ");
     replace(&files("python"), "pyproject.toml.j2", "^0.12.0", "^0.14.0");
@@ -376,4 +376,38 @@ fn base_python_and_ci() {
     );
     assert_eq!(tpl3k(app, &["sync"], 0), "Up to date.\n");
     tpl3k(app, &["check"], 0);
+}
+
+/// Another folder than `template/`, and a release without it: never an empty template, which
+/// would delete the project's files.
+#[test]
+fn subdirectory() {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, project) = (&dir.path().join("tpl"), &dir.path().join("project"));
+    fs::create_dir_all(repo.join(".tpl3k")).unwrap();
+    fs::create_dir_all(repo.join("src/skeleton")).unwrap();
+    fs::create_dir(project).unwrap();
+    let spec = "[template]\nname = \"t\"\nsubdirectory = \"src/skeleton\"\n";
+    fs::write(repo.join(".tpl3k/template.toml"), spec).unwrap();
+    fs::write(repo.join("src/skeleton/a"), "1\n").unwrap();
+    fs::write(repo.join("README.md"), "the template's own\n").unwrap();
+    git(repo, &["init", "-q"]);
+    git(repo, &["add", "."]);
+    git(repo, &["commit", "-qm", "1"]);
+    git(repo, &["tag", "1.0.0"]);
+    tpl3k(project, &["init", "git+../tpl"], 0);
+    assert_eq!(read(project, "a"), "1\n");
+    assert!(!project.join("README.md").exists());
+
+    // The key removed: no template/ folder there, in Git or not.
+    fs::write(
+        repo.join(".tpl3k/template.toml"),
+        "[template]\nname = \"t\"\n",
+    )
+    .unwrap();
+    git(repo, &["commit", "-qam", "2"]);
+    git(repo, &["tag", "1.1.0"]);
+    tpl3k(project, &["upgrade"], 1);
+    assert_eq!(read(project, "a"), "1\n");
+    tpl3k(project, &["render", "../tpl", "out"], 1);
 }
