@@ -131,10 +131,11 @@ k8s/prod.yaml
 - An item removed from the list is a file no longer generated: deleted, or
   kept when you changed it.
 - An item that gives no valid name (empty, with a `/`), two that give the
-  same one, or a variable whose name is already taken, is an error.
+  same one (upper and lower case are the same on macOS and Windows), or a
+  variable whose name is already taken, is an error.
 
 A name that an `{% if %}` leaves empty is skipped, with all that is under it
-for a folder:
+for a folder; in a loop, that item is:
 
 ```
 template/{% if use_docs %}docs{% endif %}/index.md
@@ -148,6 +149,10 @@ read. With a filter or a comparison, write it in the manifest, per file:
 for = "service in services | reject('eq', 'legacy')"
 when = "{{ use_services }}"
 ```
+
+The list is read before `when`, so it must exist even when `when` is false.
+Each name between two `/` is rendered alone: a tag cannot start in one and
+end in the next.
 
 The engine is sandboxed: no `include` of other files, no environment
 variables, and an undefined variable is an error. A value that is only

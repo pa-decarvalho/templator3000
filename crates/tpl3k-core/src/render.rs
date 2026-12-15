@@ -1,6 +1,8 @@
 //! Rendering: a template's files and answers in, the project's files out, all in memory.
 //! Deterministic, so a base can be rendered again from the lock (#8).
 
+use std::collections::BTreeSet;
+
 use minijinja::syntax::SyntaxConfig;
 use minijinja::value::Serde;
 use minijinja::{Environment, UndefinedBehavior};
@@ -45,6 +47,7 @@ pub fn render(
         let key = jinja.unwrap_or(source);
         let rule = spec.files.get(key);
         let (segments, loops) = read_loops(key, rule.and_then(|r| r.each.as_deref()))?;
+        let mut given = BTreeSet::new();
         for ctx in bind(&env, &loops, &ctx, source)? {
             if let Some(when) = rule.and_then(|r| r.when.as_ref())
                 && !is_true(eval(&env, when, &ctx, source)?, key)?
@@ -67,12 +70,13 @@ pub fn render(
                 executable: entry.executable,
                 source: source.clone(),
             };
+            // macOS and Windows ignore the case: one item would overwrite the other.
+            if !given.insert(path.to_lowercase()) {
+                return Err(Error::InvalidTemplate(format!(
+                    "{source}: two items of its loop give {path} (upper and lower case are the same)"
+                )));
+            }
             if let Some(old) = out.insert(path.clone(), new) {
-                if old.source == *source {
-                    return Err(Error::InvalidTemplate(format!(
-                        "{source}: two items of its loop give {path}"
-                    )));
-                }
                 return Err(Error::PathCollision {
                     path,
                     first: old.source,
@@ -115,7 +119,8 @@ struct Loop<'a> {
     list: &'a str,
 }
 
-/// A part of a source path, between two `/`. `looped`: `text` is the body of its `{% for %}`.
+/// A part of a source path, between two `/`. `looped`: named after the items of a loop; `text`
+/// is the body of the `{% for %}` when there is one.
 struct Segment<'a> {
     text: &'a str,
     looped: bool,
@@ -143,7 +148,7 @@ fn read_loops<'a>(
     for text in key.split('/') {
         let tags: Vec<_> = tag.captures_iter(text).collect();
         if tags.is_empty() {
-            let looped = false;
+            let looped = each.is_some() && text.contains("{{");
             segments.push(Segment { text, looped });
             continue;
         }
@@ -159,11 +164,25 @@ fn read_loops<'a>(
         }
         let head = tags[0].get(2).expect("group 2").as_str();
         match parse(head) {
+            Some(l) if l.list.contains(" if ") && !l.list.contains(" else ") => {
+                return bad("no `if` in its loop: put an `{% if %}` inside, which skips the item");
+            }
             Some(l) => loops.push(l),
             None => return bad("its loop is not `{% for X in Y %}`"),
         }
+        let mut body = &text[whole(0).end()..whole(1).start()];
+        // Jinja's `-`: no space on that side.
+        if whole(0).as_str().ends_with("-%}") {
+            body = body.trim_start();
+        }
+        if whole(1).as_str().starts_with("{%-") {
+            body = body.trim_end();
+        }
+        if body.ends_with(".j2") {
+            return bad("`.j2` goes after `{% endfor %}`");
+        }
         segments.push(Segment {
-            text: &text[whole(0).end()..whole(1).start()],
+            text: body,
             looped: true,
         });
     }
@@ -216,7 +235,7 @@ fn bind(
     Ok(rounds)
 }
 
-/// The path, checked; none when an `{% if %}` empties a part of it: the file is skipped.
+/// The path, checked; none when an `{% if %}` leaves a part of it empty: the file is skipped.
 fn render_path(
     env: &Environment,
     segments: &[Segment],
@@ -226,13 +245,18 @@ fn render_path(
     let mut parts = Vec::new();
     for Segment { text, looped } in segments {
         let part = render_str(env, text, ctx, source)?;
-        if *looped && (part.contains('/') || check_path(&part).is_err()) {
+        // Empty and no `{{ }}` reached: an `{% if %}` left it out. An empty value is an error.
+        if part.is_empty() && text.contains("{%") {
+            let marked = text.replace("{{", "\0{{");
+            if render_str(env, &marked, ctx, source)?.is_empty() {
+                return Ok(None);
+            }
+        }
+        // Below a folder: `.tpl3k` is refused at the root only.
+        if *looped && (part.contains('/') || check_path(&format!("x/{part}")).is_err()) {
             return Err(Error::InvalidTemplate(format!(
                 "{source}: an item of its loop gives {part:?}, not a file or folder name"
             )));
-        }
-        if part.is_empty() && text.contains("{%") {
-            return Ok(None);
         }
         parts.push(part);
     }
@@ -551,6 +575,12 @@ when = "{{ click }}"
             .unwrap(),
             pairs(&[("api", "1"), ("web", "2")])
         );
+        // Jinja's `-` trims; `.tpl3k` is only tpl3k's at the root.
+        let name = "x/{% for s in ['.tpl3k'] -%} {{ s }} {%- endfor %}";
+        assert_eq!(
+            paths("", &[(name, "")]).unwrap(),
+            pairs(&[("x/.tpl3k", "")])
+        );
         // No item, no file.
         assert_eq!(
             paths("", &[("{% for s in [] %}{{ s }}{% endfor %}", "")]).unwrap(),
@@ -585,13 +615,18 @@ when = "{{ click }}"
             ("{% if on %}docs{% endif %}/a/b", ""),
             ("{% if on %}cli.py{% endif %}.j2", ""),
             ("{% if not on %}kept{% endif %}", ""),
+            (
+                "{% for s in services %}{% if s != 'web' %}{{ s }}{% endif %}{% endfor %}/x",
+                "",
+            ),
         ];
-        assert_eq!(paths("", &files).unwrap(), pairs(&[("kept", "")]));
-        // Empty without an `if`: still an error.
-        assert!(matches!(
-            paths("", &[("{{ '' }}/x", "")]),
-            Err(Error::InvalidPath(_))
-        ));
+        let out = paths("", &files).unwrap();
+        assert_eq!(out, pairs(&[("api/x", ""), ("kept", "")]));
+        // An empty value: still an error, also in an `if`.
+        for name in ["{{ '' }}/x", "{% if not on %}{{ '' }}{% endif %}/x"] {
+            let r = paths("", &[(name, "")]);
+            assert!(matches!(r, Err(Error::InvalidPath(_))), "{name}: {r:?}");
+        }
     }
 
     #[test]
@@ -611,6 +646,9 @@ when = "{{ click }}"
             "{% for s in ['..'] %}{{ s }}{% endfor %}",
             "{% for s in ['a', ''] %}{{ s }}{% endfor %}",
             "{% for s in ['a', 'a'] %}{{ s }}{% endfor %}",
+            "{% for s in ['a', 'A'] %}{{ s }}{% endfor %}",
+            "{% for s in services if s != 'web' %}{{ s }}{% endfor %}",
+            "{% for s in services %}{{ s }}.yaml.j2{% endfor %}",
         ] {
             let r = paths("", &[(name, "")]);
             assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{name}: {r:?}");
@@ -618,6 +656,9 @@ when = "{{ click }}"
         let looped = "{% for s in services %}{{ s }}{% endfor %}";
         let both = format!("[files.\"{looped}\"]\nfor = \"e in envs\"\n");
         let r = paths(&both, &[(looped, "")]);
+        assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{r:?}");
+        let rule = "[files.\"{{ s }}\"]\nfor = \"s in ['a/b']\"\n";
+        let r = paths(rule, &[("{{ s }}", "")]);
         assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{r:?}");
         let r = paths("[files.x]\nfor = \"services\"\n", &[("x", "")]);
         assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{r:?}");
