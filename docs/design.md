@@ -9,7 +9,7 @@ date. It is an alternative to Copier, for three things:
 
 | With Copier | With tpl3k |
 | --- | --- |
-| The answers live in a generated file, not meant to be edited | `.tpl3k/project.toml`, written by hand, is the only source of truth |
+| The answers live in a generated file, not meant to be edited | `.tpl3k/project.toml`, made to be edited, by hand or by the commands, is the only source of truth |
 | `copier update` needs a clean Git repository | A lock and the last rendering of each file: a 3-way merge file by file, whatever the state of Git |
 | Several templates on one project are hard to combine | Ordered layers, shared variables, one owner per file or a strategy made to share it |
 
@@ -19,7 +19,7 @@ date. It is an alternative to Copier, for three things:
 - Never destructive: a file changed locally is not overwritten silently
   (`overwrite` says it); the worst case is a conflict to fix.
 - Predictable: `sync --dry-run` and `diff` show what would be written.
-- The same on Linux, macOS and Windows.
+- Runs on Linux, macOS and Windows (there, without the executable bit: #11).
 
 Not in v1:
 
@@ -54,7 +54,9 @@ Two crates:
   the only one to write.
 
 Git is the `git` command, not a library (`gix`): the user's SSH keys and
-credential helpers work as they are, and `tpl3k` stores no secret.
+credential helpers work as they are, and `tpl3k` asks for no credentials. Do
+not write any in a source's URL: it goes as is into the manifest and the
+lock, which are committed.
 
 Tests: the logic in `tpl3k-core`, in memory, with random cases (`proptest`)
 for the two promises that matter most, a second sync changes nothing and no
