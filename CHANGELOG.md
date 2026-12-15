@@ -1,3 +1,17 @@
+# [0.8.0](https://github.com/pa-decarvalho/tpl3k/compare/0.7.0...0.8.0) - 2026-12-15
+
+### 🚀 Features
+
+- one file or folder per item, loops and conditions in names (#105) [_(8f9d287f)_](https://github.com/pa-decarvalho/tpl3k/commit/8f9d287f08253161efc534d0cb2d513a2ceb794c)
+
+- template/ is the generated folder, configurable with folder (#103) [_(3dff563c)_](https://github.com/pa-decarvalho/tpl3k/commit/3dff563c73420eaa911cdcc9f2018d06dd422fa1)
+
+### 🐛 Bug Fixes
+
+- conflict markers never nest (#104) [_(b2e9134c)_](https://github.com/pa-decarvalho/tpl3k/commit/b2e9134c8f9735a0407028abc7120cb0a166bda6)
+
+- rebuild the base of files several layers share (#101) [_(ffd3200e)_](https://github.com/pa-decarvalho/tpl3k/commit/ffd3200e53d5cb88e5b13395071a82d428346159)
+
 # [0.7.0](https://github.com/pa-decarvalho/tpl3k/compare/0.6.0...0.7.0) - 2026-12-14
 
 ### 🚀 Features
