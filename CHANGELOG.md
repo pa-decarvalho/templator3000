@@ -1,3 +1,11 @@
+# [0.9.0](https://github.com/pa-decarvalho/tpl3k/compare/0.8.0...0.9.0) - 2026-12-15
+
+### 🚀 Features
+
+- a changed file follows its path when an answer renames it (#113) [_(1d81c22e)_](https://github.com/pa-decarvalho/tpl3k/commit/1d81c22e0a5b6e9a8682da5cfeba3784eac12302)
+
+- adopt an existing project with init, no --adopt (#110) [_(5dd1eff2)_](https://github.com/pa-decarvalho/tpl3k/commit/5dd1eff2ca89cd48bb6ddbb7e87eee4e8380edc6)
+
 # [0.8.0](https://github.com/pa-decarvalho/tpl3k/compare/0.7.0...0.8.0) - 2026-12-15
 
 ### 🚀 Features
