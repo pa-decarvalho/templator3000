@@ -253,3 +253,122 @@ fn init_pins_the_major_version() {
     release(&repo, "v2.0", "v2.0.0");
     assert_eq!(tpl3k(&project, &["upgrade"], 0), "Up to date.\n");
 }
+
+const LAYERS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/layers");
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &to);
+        } else {
+            fs::copy(entry.path(), to).unwrap();
+        }
+    }
+}
+
+fn replace(dir: &Path, path: &str, from: &str, to: &str) {
+    let text = read(dir, path);
+    assert!(text.contains(from), "{path}: no {from:?} in {text}");
+    fs::write(dir.join(path), text.replace(from, to)).unwrap();
+}
+
+/// docs/several-templates.md's example, through a release of each template.
+#[test]
+fn base_python_and_ci() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let app = &d.join("app");
+    fs::create_dir(app).unwrap();
+    let tag = |layer: &str, tag: &str| {
+        let repo = &d.join(layer);
+        git(repo, &["add", "."]);
+        git(repo, &["commit", "-qm", tag]);
+        git(repo, &["tag", tag]);
+    };
+    for layer in ["base", "python", "ci"] {
+        copy_dir(&Path::new(LAYERS).join(layer), &d.join(layer));
+        git(&d.join(layer), &["init", "-q"]);
+        tag(layer, "1.0.0");
+    }
+
+    tpl3k(app, &["init", "git+../base"], 0);
+    tpl3k(app, &["add", "git+../python"], 0);
+    tpl3k(app, &["add", "git+../ci"], 0);
+    tpl3k(app, &["set", "vars.project_name=web-shop"], 0);
+    assert_eq!(tpl3k(app, &["sync"], 0), "Up to date.\n");
+
+    // Each layer's part, the shared variable and the python layer's exports.
+    let ignore = read(app, ".gitignore");
+    for part in [".env", "__pycache__/", "report.xml"] {
+        assert!(ignore.contains(part), "{ignore}");
+    }
+    let pyproject = read(app, "pyproject.toml");
+    for part in [
+        "name = \"web-shop\"",
+        "pytest = \"^8.3.4\"\npytest-cov = \"^6.0.0\"\n",
+        "[tool.coverage.run]\nsource = [\"web_shop\"]",
+    ] {
+        assert!(pyproject.contains(part), "{pyproject}");
+    }
+    assert!(read(app, ".gitlab/ci/python.yml").contains("image: python:3.12"));
+
+    // The project's own changes, in the files the layers share and in theirs.
+    replace(
+        app,
+        "pyproject.toml",
+        "dependencies = []",
+        "dependencies = [\"httpx\"]",
+    );
+    fs::write(app.join(".gitignore"), format!("{ignore}/notes/\n")).unwrap();
+    fs::write(app.join("README.md"), "# Mine\n").unwrap();
+    replace(
+        app,
+        ".gitlab/ci/python.yml",
+        "report.xml\n",
+        "report.xml\n\nmine: {}\n",
+    );
+
+    // A release of each template.
+    let files = |layer: &str| d.join(layer).join("files");
+    replace(&files("base"), ".gitignore", ".env\n", ".env\n.envrc\n");
+    replace(&files("base"), "README.md.j2", "# ", "# New ");
+    replace(&files("python"), "pyproject.toml.j2", "^0.9.6", "^0.12.0");
+    replace(&files("ci"), "pyproject.toml.j2", "^6.0.0", "^7.0.0");
+    replace(
+        &files("ci"),
+        ".gitlab/ci/python.yml.j2",
+        "pip install poetry",
+        "pipx install poetry",
+    );
+    for layer in ["base", "python", "ci"] {
+        tag(layer, "1.1.0");
+    }
+    tpl3k(app, &["outdated"], 0);
+    let out = tpl3k(app, &["upgrade"], 0);
+    assert!(!out.contains("conflict"), "{out}");
+
+    let ignore = read(app, ".gitignore");
+    assert!(
+        ignore.contains(".envrc\n") && ignore.ends_with("/notes/\n"),
+        "{ignore}"
+    );
+    assert_eq!(read(app, "README.md"), "# Mine\n");
+    let pyproject = read(app, "pyproject.toml");
+    for part in [
+        "[\"httpx\"]",
+        "ruff = \"^0.12.0\"",
+        "pytest-cov = \"^7.0.0\"",
+    ] {
+        assert!(pyproject.contains(part), "{pyproject}");
+    }
+    let pipeline = read(app, ".gitlab/ci/python.yml");
+    assert!(
+        pipeline.contains("pipx install") && pipeline.contains("mine: {}"),
+        "{pipeline}"
+    );
+    assert_eq!(tpl3k(app, &["sync"], 0), "Up to date.\n");
+    tpl3k(app, &["check"], 0);
+}
