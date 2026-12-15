@@ -18,6 +18,15 @@ and the open decisions are GitHub issues; do not settle an open decision
   handing it over to the user (its own fix pushes do not start another).
 - PRs are squash-merged with their title: PR titles use Conventional Commits
   (`feat: ...`, `fix: ...`); issue titles stay plain words.
+- The project is in alpha until 1.0.0: a change can break things, said in
+  the PR and the docs, never in the title: a `!` or a `BREAKING CHANGE`
+  would make Releasaurus release 1.0.0.
+- [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example)
+  shows every feature a template can use. A PR that adds or changes one is
+  followed by a PR there (the template and its README's table), once the
+  tpl3k release that has it is published. When the change breaks the
+  example, that PR is ready before the release. The user decides both
+  releases.
 - Tools in `.mise/config.toml`, tasks in `.mise/tasks/<tool>/<stage>`
   (`mise run cargo:lint`); `mise run lint` (rustfmt, Clippy, typos)
   and `mise run test` before finishing; CI (`.github/workflows/`) runs them

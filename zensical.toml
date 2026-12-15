@@ -13,6 +13,7 @@ nav = [
     { "The project" = "project.md" },
     { "Write a template" = "templates.md" },
     { "Several templates" = "several-templates.md" },
+    { "Example template" = "https://github.com/pa-decarvalho/tpl3k-template-example" },
     { "Commands" = "commands.md" },
     { "Design" = "design.md" },
 ]

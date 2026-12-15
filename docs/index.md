@@ -4,6 +4,11 @@
 
 **Generate a project from a template, then keep it up to date.**
 
+!!! warning "Alpha"
+    Until 1.0.0, any release can change or remove features, in the commands,
+    the files in `.tpl3k/` and the templates. Pin the version you use, in CI
+    first.
+
 `tpl3k` renders a template into your project, records what it wrote in a
 lock file, and on the next template release merges the changes into the
 files you have edited since: your edits stay, conflicts are marked like Git's.
@@ -12,6 +17,9 @@ with no Python to install.
 
 Several templates can be stacked on one project, as layers, and share
 variables and files: see [Several templates](several-templates.md).
+
+A template to look at or to start from, with each feature and the file that
+shows it: [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example).
 
 ## Install
 

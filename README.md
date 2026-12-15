@@ -19,6 +19,10 @@
   <a href="https://github.com/pa-decarvalho/tpl3k/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
+> **Alpha**: until 1.0.0, any release can change or remove features, in the
+> commands, the files in `.tpl3k/` and the templates. Pin the version you
+> use, in CI first.
+
 `tpl3k` renders a template into your project, records what it wrote in a
 lock file, and on the next template release merges the changes into the
 files you have edited since: your edits stay, conflicts are marked like Git's.
@@ -26,6 +30,8 @@ An alternative to [Copier](https://copier.readthedocs.io/), in one binary,
 with no Python to install.
 
 Several templates can be stacked on one project, as layers, and share variables and files: see [Several templates](https://pa-decarvalho.github.io/tpl3k/several-templates/).
+
+A template to look at or to start from: [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-template-example).
 
 ## Install
 
