@@ -1,3 +1,4 @@
+# typos does not look for its config here: run `mise run typos:lint`, not `typos` alone.
 [files]
 # The architecture doc is in French; the changelog is generated (commit hashes).
 extend-exclude = ["docs/ARCHITECTURE.md", "CHANGELOG.md"]
