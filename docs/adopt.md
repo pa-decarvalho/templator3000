@@ -3,7 +3,9 @@
 A project made by hand or with another tool can start following a template:
 `tpl3k init` works in a folder that already has files.
 
-Commit your work first, so that Git shows what changes. Then write the
+Commit your work first, so that Git shows what changes and can bring it
+back. It cannot for a file it ignores, as a `.env`: copy it first if the
+template has it too. Then write the
 manifest, with the answers that describe the project as it is:
 
 ```console
@@ -34,9 +36,11 @@ It depends on the strategy the template gives each file:
 | --- | --- |
 | does not exist | written |
 | same as the template's | kept, and followed from now on |
+| empty | filled with the template's text |
 | different | a conflict: both versions between markers, to sort once |
+| different, binary | a conflict: yours kept, the template's in `<path>.tpl3k-new` |
 | different, `create-only` | kept as it is |
-| different, `append` | your lines kept, the template's block added |
+| different, `append` | your lines kept, the template's block added, or marked where its lines already are |
 | different, `overwrite` | **replaced by the template's** |
 
 To keep a file out of it, say so in the manifest before the sync:
@@ -55,6 +59,8 @@ $ git restore pyproject.toml
 $ tpl3k resolve pyproject.toml
 ```
 
+For a binary, delete its `.tpl3k-new` instead of the `git restore`.
+
 From then on, only what changes in the template is merged into your file.
 
 ## From Copier
@@ -67,7 +73,7 @@ From then on, only what changes in the template is merged into your file.
 | `copier.yml`, the questions | `.tpl3k/template.toml`, `[questions]` |
 | `_subdirectory` | `template/`, or `folder` under `[template]` |
 | `.jinja` files | `.j2` files |
-| `_skip_if_exists` | `strategy = "create-only"` |
+| `_skip_if_exists` | `strategy = "create-only"`, one `[files."<path>"]` per file: no patterns there |
 | `.copier-answers.yml` | `.tpl3k/project.toml`, `[layers.answers]` |
 
 Then, in each project:
