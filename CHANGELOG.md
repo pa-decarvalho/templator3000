@@ -1,3 +1,17 @@
+# [0.7.0](https://github.com/pa-decarvalho/tpl3k/compare/0.6.0...0.7.0) - 2026-12-14
+
+### 🚀 Features
+
+- deep-merge strategy for TOML and JSON (#90) [_(48c81a4c)_](https://github.com/pa-decarvalho/tpl3k/commit/48c81a4cc278c8cfffec196c8b1c0a3e15ddaec2)
+
+- append strategy, one block per layer (#89) [_(0c99d0ba)_](https://github.com/pa-decarvalho/tpl3k/commit/0c99d0ba020672356591120c0a7f9d9a7e0fc2df)
+
+- add, remove and set commands (#87) [_(650b3cda)_](https://github.com/pa-decarvalho/tpl3k/commit/650b3cda7b5bd4ea55c5cae354331d0d6449fcbe)
+
+### 🐛 Bug Fixes
+
+- typos skips the generated changelog (#93) [_(1b9340ac)_](https://github.com/pa-decarvalho/tpl3k/commit/1b9340ac6be7a33ba97820da86e5c96a3f8508ab)
+
 # [0.6.0](https://github.com/pa-decarvalho/tpl3k/compare/0.5.1...0.6.0) - 2026-12-14
 
 ### 🚀 Features
