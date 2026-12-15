@@ -34,7 +34,7 @@ Not in v1:
 
 Planned in #11: migrations between versions of a template, a file that
 follows its source path when an answer renames it, hooks, environment
-variables the project allows, `init --adopt`.
+variables the project allows.
 
 ## Code
 
@@ -191,6 +191,10 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - `sync --layer <name>` still renders every layer, so a collision is found,
   but writes only that layer's files; the other layers' files and lock
   entries stay as they were.
+
+- A project that already exists needs no option (#109): its files have no
+  base, so the "new" rows of the table apply. Rejected: `init --adopt`, a
+  second way to do the same.
 
 ## Git sources
 

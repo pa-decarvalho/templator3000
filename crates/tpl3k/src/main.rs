@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{ColorChoice, Parser, Subcommand, ValueEnum};
-use miette::{IntoDiagnostic, Result, WrapErr, bail, miette};
+use miette::{IntoDiagnostic, Result, WrapErr, miette};
 use tpl3k_core::model::ManifestFile;
 use tpl3k_core::{render, resolve};
 
@@ -46,9 +46,6 @@ enum Command {
     Init {
         /// Template to use as the first layer
         src: Option<String>,
-        /// Adopt an existing project: each different file becomes a conflict to resolve once
-        #[arg(long)]
-        adopt: bool,
     },
     /// Add a layer, ask its missing answers, then sync
     Add {
@@ -118,10 +115,7 @@ fn run(cli: Cli) -> Result<u8> {
         cli.project.join(sync::MANIFEST)
     };
     match cli.command {
-        Command::Init { src, adopt } => {
-            if adopt {
-                bail!("init --adopt is not implemented yet (#11)");
-            }
+        Command::Init { src } => {
             // The folder exists before the source is stored relative to it.
             std::fs::create_dir_all(&cli.project).into_diagnostic()?;
             let src = src.map(|s| relative_to_root(&cli.project, s));

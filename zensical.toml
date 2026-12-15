@@ -9,6 +9,7 @@ repo_name = "pa-decarvalho/tpl3k"
 nav = [
     { "Home" = "index.md" },
     { "Getting started" = "getting-started.md" },
+    { "Adopt an existing project" = "adopt.md" },
     { "The project" = "project.md" },
     { "Write a template" = "templates.md" },
     { "Several templates" = "several-templates.md" },
