@@ -74,6 +74,9 @@ pub struct TemplateFileRule {
     pub lists: Option<crate::deep_merge::Lists>,
     /// Rendered: the file is rendered only when it gives `true`.
     pub when: Option<String>,
+    /// `X in Y`: the file is rendered once per item of the list `Y`.
+    #[serde(rename = "for")]
+    pub each: Option<String>,
 }
 
 /// Files in memory, keyed by their path relative to the root (`/` separated).

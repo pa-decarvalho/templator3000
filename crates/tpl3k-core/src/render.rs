@@ -1,6 +1,8 @@
 //! Rendering: a template's files and answers in, the project's files out, all in memory.
 //! Deterministic, so a base can be rendered again from the lock (#8).
 
+use std::collections::BTreeSet;
+
 use minijinja::syntax::SyntaxConfig;
 use minijinja::value::Serde;
 use minijinja::{Environment, UndefinedBehavior};
@@ -11,7 +13,8 @@ use crate::model::{FileEntry, TemplateSpec, Tree};
 /// Renders `files` (keyed by source path in `template/`) with the resolved `answers`, and the
 /// template's exports. `layers`: the earlier layers' exports, by layer name.
 /// Only `.j2` files go through the engine, which drops the suffix; the others are copied as
-/// is. Paths are rendered too, then checked: relative, inside the project.
+/// is. Paths are rendered too, then checked: relative, inside the project. A `{% for %}` in a
+/// name, or `for` in `[files]`, gives one file per item (#91).
 pub fn render(
     spec: &TemplateSpec,
     files: &Tree,
@@ -42,42 +45,44 @@ pub fn render(
     for (source, entry) in files {
         let jinja = source.strip_suffix(".j2");
         let key = jinja.unwrap_or(source);
-        if let Some(when) = spec.files.get(key).and_then(|r| r.when.as_ref()) {
-            let keep = match eval(&env, when, &ctx, source)? {
-                toml::Value::Boolean(b) => b,
-                toml::Value::String(s) if matches!(s.trim(), "true" | "True") => true,
-                toml::Value::String(s) if matches!(s.trim(), "false" | "False") => false,
-                other => {
-                    return Err(Error::InvalidTemplate(format!(
-                        "`when` of {key:?} gives {other}, not true or false"
-                    )));
-                }
-            };
-            if !keep {
+        let rule = spec.files.get(key);
+        let (segments, loops) = read_loops(key, rule.and_then(|r| r.each.as_deref()))?;
+        let mut given = BTreeSet::new();
+        for ctx in bind(&env, &loops, &ctx, source)? {
+            if let Some(when) = rule.and_then(|r| r.when.as_ref())
+                && !is_true(eval(&env, when, &ctx, source)?, key)?
+            {
                 continue;
             }
-        }
-        let path = render_str(&env, key, &ctx, source)?;
-        check_path(&path)?;
-        let content = match jinja {
-            Some(_) => {
-                let text = std::str::from_utf8(&entry.content)
-                    .map_err(|_| Error::NotUtf8(source.clone()))?;
-                render_str(&env, text, &ctx, source)?.into_bytes()
+            let Some(path) = render_path(&env, &segments, &ctx, source)? else {
+                continue;
+            };
+            let content = match jinja {
+                Some(_) => {
+                    let text = std::str::from_utf8(&entry.content)
+                        .map_err(|_| Error::NotUtf8(source.clone()))?;
+                    render_str(&env, text, &ctx, source)?.into_bytes()
+                }
+                None => entry.content.clone(),
+            };
+            let new = FileEntry {
+                content,
+                executable: entry.executable,
+                source: source.clone(),
+            };
+            // macOS and Windows ignore the case: one item would overwrite the other.
+            if !given.insert(path.to_lowercase()) {
+                return Err(Error::InvalidTemplate(format!(
+                    "{source}: two items of its loop give {path} (upper and lower case are the same)"
+                )));
             }
-            None => entry.content.clone(),
-        };
-        let new = FileEntry {
-            content,
-            executable: entry.executable,
-            source: source.clone(),
-        };
-        if let Some(old) = out.insert(path.clone(), new) {
-            return Err(Error::PathCollision {
-                path,
-                first: old.source,
-                second: source.clone(),
-            });
+            if let Some(old) = out.insert(path.clone(), new) {
+                return Err(Error::PathCollision {
+                    path,
+                    first: old.source,
+                    second: source.clone(),
+                });
+            }
         }
     }
     // A file cannot also be a folder: `a` and `a/b`.
@@ -94,6 +99,170 @@ pub fn render(
         }
     }
     Ok((out, exports))
+}
+
+/// The value of a `when`.
+fn is_true(value: toml::Value, key: &str) -> Result<bool, Error> {
+    match value {
+        toml::Value::Boolean(b) => Ok(b),
+        toml::Value::String(s) if matches!(s.trim(), "true" | "True") => Ok(true),
+        toml::Value::String(s) if matches!(s.trim(), "false" | "False") => Ok(false),
+        other => Err(Error::InvalidTemplate(format!(
+            "`when` of {key:?} gives {other}, not true or false"
+        ))),
+    }
+}
+
+/// `X in Y`, or `A, B in Y` when each item is a list: the variables, the list's expression.
+struct Loop<'a> {
+    vars: Vec<&'a str>,
+    list: &'a str,
+}
+
+/// A part of a source path, between two `/`. `looped`: named after the items of a loop; `text`
+/// is the body of the `{% for %}` when there is one.
+struct Segment<'a> {
+    text: &'a str,
+    looped: bool,
+}
+
+/// The parts of a source path and its loops, in order; `each`: the file's `for` in `[files]`.
+fn read_loops<'a>(
+    key: &'a str,
+    each: Option<&'a str>,
+) -> Result<(Vec<Segment<'a>>, Vec<Loop<'a>>), Error> {
+    let bad = |reason: &str| Err(Error::InvalidTemplate(format!("{key:?}: {reason}")));
+    let parse = |head: &'a str| {
+        let (vars, list) = head.split_once(" in ")?;
+        let vars: Vec<_> = vars.split(',').map(str::trim).collect();
+        let name = |v: &&str| {
+            !v.starts_with(|c: char| c.is_ascii_digit())
+                && !v.is_empty()
+                && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        };
+        let list = list.trim();
+        (vars.iter().all(name) && !list.is_empty()).then_some(Loop { vars, list })
+    };
+    let tag = regex::Regex::new(r"\{%[-+]?\s*(for|endfor)\b\s*(.*?)\s*[-+]?%\}").expect("regex");
+    let (mut segments, mut loops) = (Vec::new(), Vec::new());
+    for text in key.split('/') {
+        let tags: Vec<_> = tag.captures_iter(text).collect();
+        if tags.is_empty() {
+            let looped = each.is_some() && text.contains("{{");
+            segments.push(Segment { text, looped });
+            continue;
+        }
+        let whole = |i: usize| tags[i].get(0).expect("group 0");
+        let alone = tags.len() == 2
+            && (&tags[0][1], &tags[1][1]) == ("for", "endfor")
+            && whole(0).start() == 0
+            && whole(1).end() == text.len();
+        if !alone {
+            return bad(
+                "a `{% for %}` must be the whole name, `{% endfor %}` at its end: put the rest inside",
+            );
+        }
+        let head = tags[0].get(2).expect("group 2").as_str();
+        match parse(head) {
+            Some(l) if l.list.contains(" if ") && !l.list.contains(" else ") => {
+                return bad("no `if` in its loop: put an `{% if %}` inside, which skips the item");
+            }
+            Some(l) => loops.push(l),
+            None => return bad("its loop is not `{% for X in Y %}`"),
+        }
+        let mut body = &text[whole(0).end()..whole(1).start()];
+        // Jinja's `-`: no space on that side.
+        if whole(0).as_str().ends_with("-%}") {
+            body = body.trim_start();
+        }
+        if whole(1).as_str().starts_with("{%-") {
+            body = body.trim_end();
+        }
+        if body.ends_with(".j2") {
+            return bad("`.j2` goes after `{% endfor %}`");
+        }
+        segments.push(Segment {
+            text: body,
+            looped: true,
+        });
+    }
+    match each.map(parse) {
+        Some(_) if !loops.is_empty() => bad("a loop in the name and `for` in [files]: keep one"),
+        Some(None) => bad("`for` is not \"X in Y\""),
+        Some(Some(l)) => Ok((segments, vec![l])),
+        None => Ok((segments, loops)),
+    }
+}
+
+/// One context per round of the loops, the last one turning fastest; without a loop, `ctx`.
+fn bind(
+    env: &Environment,
+    loops: &[Loop],
+    ctx: &toml::Table,
+    source: &str,
+) -> Result<Vec<toml::Table>, Error> {
+    let bad = |reason: String| Error::InvalidTemplate(format!("{source}: {reason}"));
+    let mut rounds = vec![ctx.clone()];
+    for Loop { vars, list } in loops {
+        let mut next = Vec::new();
+        for round in &rounds {
+            let toml::Value::Array(items) = eval_expr(env, list, round, source)? else {
+                return Err(bad(format!("`{list}` is not a list")));
+            };
+            for item in items {
+                let values = match (vars.len(), item) {
+                    (1, item) => vec![item],
+                    (n, toml::Value::Array(values)) if values.len() == n => values,
+                    (n, item) => {
+                        return Err(bad(format!(
+                            "{item} in `{list}` is not a list of {n} values"
+                        )));
+                    }
+                };
+                let mut bound = round.clone();
+                for (var, value) in vars.iter().zip(values) {
+                    if bound.insert((*var).to_owned(), value).is_some() {
+                        return Err(bad(format!(
+                            "its loop variable {var:?} is already a variable: take another name"
+                        )));
+                    }
+                }
+                next.push(bound);
+            }
+        }
+        rounds = next;
+    }
+    Ok(rounds)
+}
+
+/// The path, checked; none when an `{% if %}` leaves a part of it empty: the file is skipped.
+fn render_path(
+    env: &Environment,
+    segments: &[Segment],
+    ctx: &toml::Table,
+    source: &str,
+) -> Result<Option<String>, Error> {
+    let mut parts = Vec::new();
+    for Segment { text, looped } in segments {
+        let part = render_str(env, text, ctx, source)?;
+        // Empty and no `{{ }}` reached: an `{% if %}` left it out. An empty value is an error.
+        if part.is_empty() && text.contains("{%") {
+            let marked = text.replace("{{", "\0{{");
+            if render_str(env, &marked, ctx, source)?.is_empty() {
+                return Ok(None);
+            }
+        }
+        // Below a folder: `.tpl3k` is refused at the root only.
+        if *looped && (part.contains('/') || check_path(&format!("x/{part}")).is_err()) {
+            return Err(Error::InvalidTemplate(format!(
+                "{source}: an item of its loop gives {part:?}, not a file or folder name"
+            )));
+        }
+        parts.push(part);
+    }
+    let path = parts.join("/");
+    check_path(&path)?;
+    Ok(Some(path))
 }
 
 /// No loader (templates cannot read other files) and no access to the environment: the
@@ -120,6 +289,15 @@ fn eval(env: &Environment, text: &str, ctx: &toml::Table, at: &str) -> Result<to
     let Some(expr) = inner.filter(|e| !e.contains("{{") && !e.contains("}}")) else {
         return Ok(render_str(env, text, ctx, at)?.into());
     };
+    eval_expr(env, expr, ctx, at)
+}
+
+fn eval_expr(
+    env: &Environment,
+    expr: &str,
+    ctx: &toml::Table,
+    at: &str,
+) -> Result<toml::Value, Error> {
     let value = env
         .compile_expression_owned(expr.to_owned())
         .and_then(|e| e.eval(Serde(ctx)))
@@ -341,5 +519,148 @@ when = "{{ click }}"
             &a,
         );
         assert!(matches!(r, Err(Error::Render { .. })));
+    }
+
+    const SERVICES: &str = "name = \"app\"\non = false\nservices = [\"api\", \"web\"]\n\
+        envs = [\"dev\", \"prod\"]\n[ports]\napi = 1\nweb = 2\n";
+
+    fn paths(spec: &str, files: &[(&str, &str)]) -> Result<Vec<(String, String)>, Error> {
+        let spec = TemplateSpec::parse(&format!("[template]\nname = \"t\"\n{spec}")).unwrap();
+        let answers = toml::from_str(SERVICES).unwrap();
+        let out = render(&spec, &tree(files), &answers)?;
+        Ok(out.keys().map(|p| (p.clone(), text(&out, p))).collect())
+    }
+
+    fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
+        v.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn a_loop_in_a_name_gives_one_path_per_item() {
+        let service = "{% for s in services %}{{ s }}{% endfor %}";
+        // A folder, with the variable in its files; two loops nest; a file, its suffix inside.
+        let file = format!("svc/{service}/main.j2");
+        assert_eq!(
+            paths("", &[(&file, "{{ s }} of {{ name }}")]).unwrap(),
+            pairs(&[
+                ("svc/api/main", "api of app"),
+                ("svc/web/main", "web of app")
+            ])
+        );
+        let file = format!(
+            "{service}/{{%- for e in envs -%}}{{{{ s }}}}-{{{{ e }}}}.yaml{{%- endfor -%}}.j2"
+        );
+        let out = paths("", &[(&file, "")]).unwrap();
+        let names: Vec<_> = out.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "api/api-dev.yaml",
+                "api/api-prod.yaml",
+                "web/web-dev.yaml",
+                "web/web-prod.yaml"
+            ]
+        );
+        // A table's names and values.
+        assert_eq!(
+            paths(
+                "",
+                &[(
+                    "{% for n, p in ports | items %}{{ n }}{% endfor %}.j2",
+                    "{{ p }}"
+                )]
+            )
+            .unwrap(),
+            pairs(&[("api", "1"), ("web", "2")])
+        );
+        // Jinja's `-` trims; `.tpl3k` is only tpl3k's at the root.
+        let name = "x/{% for s in ['.tpl3k'] -%} {{ s }} {%- endfor %}";
+        assert_eq!(
+            paths("", &[(name, "")]).unwrap(),
+            pairs(&[("x/.tpl3k", "")])
+        );
+        // No item, no file.
+        assert_eq!(
+            paths("", &[("{% for s in [] %}{{ s }}{% endfor %}", "")]).unwrap(),
+            []
+        );
+    }
+
+    #[test]
+    fn a_for_rule_gives_one_path_per_item() {
+        let rule = |r: &str| format!("[files.\"{{{{ s }}}}/x\"]\n{r}\n");
+        let file = [("{{ s }}/x.j2", "{{ s }}")];
+        assert_eq!(
+            paths(&rule("for = \"s in services\""), &file).unwrap(),
+            pairs(&[("api/x", "api"), ("web/x", "web")])
+        );
+        // A filter; `when`, for each item.
+        for r in [
+            "for = \"s in services | reject('eq', 'web')\"",
+            "for = \"s in services\"\nwhen = \"{{ s != 'web' }}\"",
+        ] {
+            assert_eq!(
+                paths(&rule(r), &file).unwrap(),
+                pairs(&[("api/x", "api")]),
+                "{r}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_an_if_empties_is_skipped() {
+        let files = [
+            ("{% if on %}docs{% endif %}/a/b", ""),
+            ("{% if on %}cli.py{% endif %}.j2", ""),
+            ("{% if not on %}kept{% endif %}", ""),
+            (
+                "{% for s in services %}{% if s != 'web' %}{{ s }}{% endif %}{% endfor %}/x",
+                "",
+            ),
+        ];
+        let out = paths("", &files).unwrap();
+        assert_eq!(out, pairs(&[("api/x", ""), ("kept", "")]));
+        // An empty value: still an error, also in an `if`.
+        for name in ["{{ '' }}/x", "{% if not on %}{{ '' }}{% endif %}/x"] {
+            let r = paths("", &[(name, "")]);
+            assert!(matches!(r, Err(Error::InvalidPath(_))), "{name}: {r:?}");
+        }
+    }
+
+    #[test]
+    fn refuses_bad_loops() {
+        for name in [
+            "{% for s in services %}{{ s }}{% endfor %}.yaml",
+            "x-{% for s in services %}{{ s }}{% endfor %}",
+            "{% for s in services %}{{ s }}",
+            "{% for s in services %}{% for e in envs %}{{ e }}{% endfor %}{% endfor %}",
+            "{% for s services %}{{ s }}{% endfor %}",
+            // Not a list, a name already taken, names that are not one, or twice the same.
+            "{% for s in name %}{{ s }}{% endfor %}",
+            "{% for s in ports %}{{ s }}{% endfor %}",
+            "{% for name in services %}{{ name }}{% endfor %}",
+            "{% for a, b in services %}{{ a }}{% endfor %}",
+            "{% for s in ['a/b'] %}{{ s }}{% endfor %}",
+            "{% for s in ['..'] %}{{ s }}{% endfor %}",
+            "{% for s in ['a', ''] %}{{ s }}{% endfor %}",
+            "{% for s in ['a', 'a'] %}{{ s }}{% endfor %}",
+            "{% for s in ['a', 'A'] %}{{ s }}{% endfor %}",
+            "{% for s in services if s != 'web' %}{{ s }}{% endfor %}",
+            "{% for s in services %}{{ s }}.yaml.j2{% endfor %}",
+        ] {
+            let r = paths("", &[(name, "")]);
+            assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{name}: {r:?}");
+        }
+        let looped = "{% for s in services %}{{ s }}{% endfor %}";
+        let both = format!("[files.\"{looped}\"]\nfor = \"e in envs\"\n");
+        let r = paths(&both, &[(looped, "")]);
+        assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{r:?}");
+        let rule = "[files.\"{{ s }}\"]\nfor = \"s in ['a/b']\"\n";
+        let r = paths(rule, &[("{{ s }}", "")]);
+        assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{r:?}");
+        let r = paths("[files.x]\nfor = \"services\"\n", &[("x", "")]);
+        assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{r:?}");
     }
 }

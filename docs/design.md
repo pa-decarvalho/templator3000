@@ -372,17 +372,21 @@ template/src/{% if use_click %}cli.py{% endif %}.j2
   This is tpl3k's own meaning: Copier renders the same name once, the items
   glued together. Two such segments in one path nest (every pair). A
   `{% for` that is not alone in its segment (a suffix, text around it) is
-  an error, never glued items. Each item must render to one valid,
-  non-empty segment: anything else is an error.
+  an error, never glued items. Each item must render to one valid segment,
+  or be skipped by an `{% if %}` inside: anything else is an error.
 - A name is rendered after `.j2` is dropped; a segment that renders empty
   through an `{% if %}` skips its file, or for a folder everything under it,
-  as Copier does. Not an error.
+  as Copier does. An empty value is still an error. Each segment is rendered
+  alone: no tag across a `/`.
 - `.tpl3k/template.toml` keeps what a name cannot carry well: `when` and
   `for` (`for = "X in Y"`, per file) with filters or comparisons, then
   `strategy` and `lists`. Windows forbids `| : " < > * ?` in file names, and
   a long expression is unreadable there. A `[files]` key is the source path
   as written, `{% %}` included; a `for` both in a name and in the config of
   one file is an error.
+- `for` takes Jinja's `A, B in Y` too, for a table's `items`. `Y` must give
+  a list: a text would give one file per letter. A variable that hides an
+  answer or another loop's is an error.
 - Accepted: two ways to write one condition or loop. Rejected: names only
   (Windows, readability); config only (the tree no longer shows the
   repeated folder); a loop guessed from an unknown variable in a name (a
