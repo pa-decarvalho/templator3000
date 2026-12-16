@@ -1095,13 +1095,8 @@ fn lists_mode(
     }
     let of = |i: usize| {
         let source = &targets[i].tree[path].source;
-        let key = source.strip_suffix(".j2").unwrap_or(source);
-        targets[i]
-            .spec
-            .files
-            .get(key)
-            .and_then(|r| r.lists)
-            .unwrap_or_default()
+        let mode = targets[i].spec.rule(path, source, |r| r.lists);
+        mode.unwrap_or_default()
     };
     match layers.iter().find(|&&i| of(i) != of(layers[0])) {
         Some(&other) => Err(Error::ListsMismatch {
@@ -1125,10 +1120,7 @@ fn strategy(
         .rev()
         .find(|(_, m, _)| m.is_match(path))
         .map(|(_, _, s)| *s);
-    let template = || {
-        let key = source.strip_suffix(".j2").unwrap_or(source);
-        spec?.files.get(key)?.strategy
-    };
+    let template = || spec?.rule(path, source, |r| r.strategy);
     project.or_else(template).unwrap_or_default()
 }
 
@@ -1374,6 +1366,28 @@ mod tests {
             w.sync(&s, &at("OLD", v2), &r),
             ["move old OLD", "write OLD"]
         );
+    }
+
+    #[test]
+    fn template_globs_match_the_generated_path() {
+        let s = spec(
+            "[files.\"d/*\"]\nstrategy = \"create-only\"\n\
+             [files.\"s/{{ n }}\"]\nlists = \"union\"\n\
+             [files.\"d/b\"]\nstrategy = \"overwrite\"\n",
+        );
+        let of = |path: &str, source: &str| strategy(&[], Some(&s), path, source);
+        assert_eq!(
+            of("d/a", "d/{% if x %}a{% endif %}.j2"),
+            Strategy::CreateOnly
+        );
+        // The last match that sets a strategy: one with `lists` alone does not hide it.
+        assert_eq!(of("d/b", "d/b"), Strategy::Overwrite);
+        assert_eq!(of("d/c", "s/{{ n }}"), Strategy::CreateOnly);
+        assert_eq!(of("e/a", "e/a"), Strategy::Merge);
+        // The project's rules win.
+        let r = rules("[files.\"d/a\"]\nstrategy = \"merge\"\n");
+        let r = compile(&r, |r| r.strategy).unwrap();
+        assert_eq!(strategy(&r, Some(&s), "d/a", "d/a"), Strategy::Merge);
     }
 
     #[test]

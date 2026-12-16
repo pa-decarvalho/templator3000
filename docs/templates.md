@@ -107,6 +107,12 @@ A full example: [Several templates](several-templates.md).
 - File and folder names are always rendered: `src/{{ package_name }}/`.
 - `[files."<source path>"]`: `when` (generated only when it gives true),
   `for` (see below) and `strategy` (see [Strategies](project.md#strategies)).
+- `[files."<glob>"]`: `strategy` and `lists` for every generated path it
+  matches, as `[files."config/*.toml"]` (`*` goes through folders too, as in
+  the project's manifest). The last rule that matches wins: put the
+  exceptions after. `when` and `for` need a source path, not a glob. A rule
+  that can match no file is an error, as far as the names tell: what a
+  `{{ }}` or an `{% else %}` gives is not known.
 - The executable bit is kept; symlinks are refused.
 
 ### One file or folder per item

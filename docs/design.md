@@ -106,7 +106,15 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - A text that is only `{{ expr }}` (a computed value, a `when`) is evaluated
   as an expression and keeps its type: a computed `false` stays false. Any
   other text renders to a string. `when` must give true or false, and each
-  `[files]` key must name a file.
+  `[files]` key must name a file, or be a glob that can match one.
+- A glob in a template's `[files]` (#124) matches the generated path, as in
+  the project's manifest: a source path holds `{% if %}` and `{{ }}`, and
+  braces mean something in a glob. Only for `strategy` and `lists`: `when`
+  and `for` decide whether and where the file is generated. Among the
+  template's rules, the last that matches and sets the field wins, an exact
+  path or not. What a glob matches depends on the answers, so the check for
+  typos only refuses one that no source path can give: it compares what is
+  certain, a name's text before its first tag and after its last.
 - Only `.j2` files go through minijinja, which drops the suffix; the others
   are copied as is, so the `{{ }}` of GitLab CI or Helm need no escaping.
   File and folder names are always rendered.
@@ -462,8 +470,8 @@ template/src/{% if use_click %}cli.py{% endif %}.j2
 - `.tpl3k/template.toml` keeps what a name cannot carry well: `when` and
   `for` (`for = "X in Y"`, per file) with filters or comparisons, then
   `strategy` and `lists`. Windows forbids `| : " < > * ?` in file names, and
-  a long expression is unreadable there. A `[files]` key is the source path
-  as written, `{% %}` included; a `for` both in a name and in the config of
+  a long expression is unreadable there. Their `[files]` key is the source
+  path as written, `{% %}` included; a `for` both in a name and in the config of
   one file is an error.
 - `for` takes Jinja's `A, B in Y` too, for a table's `items`. `Y` must give
   a list: a text would give one file per letter. A variable that hides an

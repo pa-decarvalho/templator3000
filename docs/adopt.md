@@ -73,7 +73,7 @@ From then on, only what changes in the template is merged into your file.
 | `copier.yml`, the questions | `.tpl3k/template.toml`, `[questions]` |
 | `_subdirectory` | `template/`, or `folder` under `[template]` |
 | `.jinja` files | `.j2` files |
-| `_skip_if_exists` | `strategy = "create-only"`, one `[files."<path>"]` per file: no patterns there |
+| `_skip_if_exists` | `strategy = "create-only"`, under `[files."<glob>"]` |
 | `.copier-answers.yml` | `.tpl3k/project.toml`, `[layers.answers]` |
 
 Then, in each project:
