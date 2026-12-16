@@ -23,6 +23,8 @@ fn git(dir: &Path, args: &[&str]) {
             "user.email=t@t",
             "-c",
             "init.defaultBranch=main",
+            "-c",
+            "core.autocrlf=false", // on by default on Windows: a warning per file
         ])
         .args(args)
         .current_dir(dir)
