@@ -14,6 +14,7 @@
 | `upgrade [<name>]` | Raise the version within the manifest's range (`--latest`: past it), then sync |
 | `check` | Fail (exit 3) on drift or an open conflict, for CI |
 | `render <src> <dest>` | Render a local template once, no manifest or lock; never overwrites a file |
+| `completions <shell>` | Print the [completion](#shell-completion) script of a shell |
 
 `init` on a project that already has files: [Adopt an existing project](adopt.md).
 
@@ -25,9 +26,28 @@
 | `--offline` | Use only what `.tpl3k/git/` has, never the network |
 | `--format json` | For `status`, `outdated` and `check` |
 | `-v`, `--verbose` | Show what tpl3k does, each `git` command included |
-| `--color auto\|always\|never` | |
+| `--color <when>` | `auto`, `always` or `never` |
 
 `tpl3k <command> --help` lists a command's own options.
+
+## Shell completion
+
+Tab completes the commands and their options once your shell loads the
+script at startup. Add the line to its configuration:
+
+```sh
+# zsh: ~/.zshrc, after compinit
+eval "$(tpl3k completions zsh)"
+
+# bash: ~/.bashrc
+eval "$(tpl3k completions bash)"
+
+# fish: ~/.config/fish/config.fish
+tpl3k completions fish | source
+
+# PowerShell: $PROFILE
+tpl3k completions powershell | Out-String | Invoke-Expression
+```
 
 ## Exit codes
 

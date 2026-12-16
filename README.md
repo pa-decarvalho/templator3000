@@ -42,6 +42,8 @@ A template to look at or to start from: [tpl3k-template-example](https://github.
 | Python ([uv](https://docs.astral.sh/uv/), pipx, pip) | `uvx tpl3k`, or `pipx install tpl3k` |
 | A binary | download it from the [releases](https://github.com/pa-decarvalho/tpl3k/releases) (Linux, macOS, Windows) |
 
+Tab can complete the commands: see [Shell completion](https://pa-decarvalho.github.io/tpl3k/commands/#shell-completion).
+
 ## Quick start
 
 Generate a project from a template on GitHub; `tpl3k` asks the template's
