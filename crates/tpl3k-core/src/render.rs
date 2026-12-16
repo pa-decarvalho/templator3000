@@ -538,6 +538,19 @@ when = "{{ click }}"
     }
 
     #[test]
+    fn tojson_writes_quotes_and_escapes() {
+        // In a .json or .yml too, only what goes through the filter is escaped.
+        let body = r#"{{ ['a "b"', 'c\\d'] | tojson }} {{ {'k': true} | tojson }} {{ 'e "f"' }}"#;
+        let out = paths("", &[("x.json.j2", body), ("x.yml.j2", body)]).unwrap();
+        for (path, text) in out {
+            let (list, rest) = text.split_once("] ").unwrap();
+            let list: Vec<String> = serde_json::from_str(&format!("{list}]")).unwrap();
+            assert_eq!(list, ["a \"b\"", "c\\d"], "{path}");
+            assert_eq!(rest, r#"{"k": true} e "f""#, "{path}");
+        }
+    }
+
+    #[test]
     fn a_loop_in_a_name_gives_one_path_per_item() {
         let service = "{% for s in services %}{{ s }}{% endfor %}";
         // A folder, with the variable in its files; two loops nest; a file, its suffix inside.
