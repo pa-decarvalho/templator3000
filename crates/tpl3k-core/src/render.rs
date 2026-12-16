@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use minijinja::syntax::SyntaxConfig;
-use minijinja::value::Serde;
-use minijinja::{Environment, UndefinedBehavior};
+use minijinja::value::{Kwargs, Serde, Value};
+use minijinja::{Environment, ErrorKind, UndefinedBehavior};
 
 use crate::Error;
 use crate::model::{FileEntry, TemplateSpec, Tree};
@@ -276,6 +276,16 @@ fn env() -> Environment<'static> {
             .build()
             .expect("syntax"),
     );
+    // MiniJinja's own writes `null` for an undefined variable, whatever the behavior set.
+    env.add_filter(
+        "tojson",
+        |value: &Value, indent: Option<Value>, args: Kwargs| {
+            if value.is_undefined() {
+                return Err(ErrorKind::UndefinedError.into());
+            }
+            minijinja::filters::tojson(value, indent, args)
+        },
+    );
     env
 }
 
@@ -535,6 +545,22 @@ when = "{{ click }}"
         v.iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn tojson_writes_quotes_and_escapes() {
+        // In a .json or .yml too, only what goes through the filter is escaped.
+        let body = r#"{{ ['a "b"', 'c\\d'] | tojson }} {{ {'k': true} | tojson }} {{ 'e "f"' }}"#;
+        let out = paths("", &[("x.json.j2", body), ("x.yml.j2", body)]).unwrap();
+        for (path, text) in out {
+            let (list, rest) = text.split_once("] ").unwrap();
+            let list: Vec<String> = serde_json::from_str(&format!("{list}]")).unwrap();
+            assert_eq!(list, ["a \"b\"", "c\\d"], "{path}");
+            assert_eq!(rest, r#"{"k": true} e "f""#, "{path}");
+        }
+        // A typo is an error, as everywhere else.
+        let r = paths("", &[("x.j2", "{{ nope | tojson }}")]);
+        assert!(matches!(r, Err(Error::Render { .. })), "{r:?}");
     }
 
     #[test]

@@ -12,7 +12,7 @@ diffy = "0.5.2"
 globset = "0.4.22"
 indexmap = { version = "2.15.0", features = ["serde"] }
 miette = "7.6.0"
-minijinja = { version = "3.1.0", features = ["serde"] }
+minijinja = { version = "3.1.0", features = ["json", "serde"] }
 regex = "1.13.2"
 semver = "1.0.28"
 serde = { version = "1.0.230", features = ["derive"] }
