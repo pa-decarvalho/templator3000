@@ -423,9 +423,13 @@ pub fn plan(
             continue;
         };
         let ignored = strategy(&rules, None, path, "") == Strategy::Ignore;
-        if ignored || base.strategy == Strategy::CreateOnly {
+        if ignored {
             continue;
         }
+        // A create-only file that was there before tpl3k has its own content's hash in the
+        // lock: only one that the template is known to have written can go.
+        let create_only = base.strategy == Strategy::CreateOnly;
+        let written = !create_only || inputs.bases.contains_key(&base.hash);
         // append: the unchanged blocks go, the user's lines stay.
         if base.strategy == Strategy::Append
             && hash(content) != base.hash
@@ -443,10 +447,12 @@ pub fn plan(
                 continue;
             }
         }
-        if hash(content) == base.hash {
+        if written && hash(content) == base.hash {
             actions.push(Action::Delete { path: path.clone() });
         } else {
-            let reason = if base.conflict {
+            let reason = if create_only {
+                "no longer generated but yours: kept, no longer tracked, delete it if not needed"
+            } else if base.conflict {
                 "no longer generated, conflict still open: kept, no longer tracked"
             } else {
                 "no longer generated but changed locally: kept, no longer tracked"
@@ -1352,6 +1358,33 @@ mod tests {
             w.sync(&s, &at("OLD", v2), &r),
             ["move old OLD", "write OLD"]
         );
+    }
+
+    #[test]
+    fn a_create_only_file_no_longer_generated() {
+        let s = spec("[files.k]\nstrategy = \"create-only\"\n");
+        let (r, v1, gone) = (IndexMap::new(), tree(&[("k", "1\n")]), tree(&[]));
+
+        // Never changed, even when the template has since: deleted.
+        let mut w = World::default();
+        w.sync(&s, &v1, &r);
+        w.sync(&s, &tree(&[("k", "2\n")]), &r);
+        assert_eq!(w.text("k"), "1\n");
+        assert_eq!(w.sync(&s, &gone, &r), ["delete k"]);
+
+        // Changed: kept, and said once.
+        let mut w = World::default();
+        w.sync(&s, &v1, &r);
+        w.set("k", "mine\n");
+        assert_eq!(w.sync(&s, &gone, &r), ["skip k"]);
+        assert_eq!(w.text("k"), "mine\n");
+        assert!(w.sync(&s, &gone, &r).is_empty());
+
+        // There before tpl3k, never changed since: the user's, kept.
+        let mut w = World::with(&[("k", "mine\n")]);
+        w.sync(&s, &v1, &r);
+        assert_eq!(w.sync(&s, &gone, &r), ["skip k"]);
+        assert_eq!(w.text("k"), "mine\n");
     }
 
     #[test]

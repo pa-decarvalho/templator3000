@@ -171,8 +171,12 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   around the markers is written. Rejected: refusing the whole sync, as
   `git merge` does (one file would block the others).
 - Strategies: `merge` (default), `overwrite`, `create-only` (written once,
-  never updated nor deleted), `ignore`. The template sets them per source
+  never updated), `ignore`. The template sets them per source
   file; the project's `[files."<glob>"]` rules win, the last match first.
+- A `create-only` file no longer rendered goes like any other (#120): deleted
+  if unchanged, else kept with a message. One that was there before tpl3k is
+  always kept: its hash in the lock is its own, not a rendering in the cache.
+  Before, it stayed without a word, and what reads it (mise, a CI) went on.
 - Every write goes to a temporary file renamed over the target; the lock is
   written last and only when it changed: an interrupted sync can be run
   again, and a second sync writes nothing.

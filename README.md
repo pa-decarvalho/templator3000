@@ -127,7 +127,7 @@ strategy = "create-only"
 ```
 
 Strategies: `merge` (default), `overwrite`, `create-only` (written once,
-then left alone), `ignore`. The Git command does the fetching: your SSH keys
+then never updated), `ignore`. The Git command does the fetching: your SSH keys
 and credential helpers apply.
 
 ## Write a template
