@@ -351,7 +351,11 @@ impl TemplateSpec {
         for (path, text) in parts {
             let mut part: Part = toml::from_str(&text).map_err(|source| Error::TemplatePart {
                 path: path.clone(),
-                help: unknown_help(&source),
+                help: if source.message().starts_with("unknown field `template`") {
+                    Some("[template] goes in .tpl3k/template.toml")
+                } else {
+                    unknown_help(&source)
+                },
                 source: Box::new(source),
             })?;
             let from = &mut from;
@@ -406,6 +410,8 @@ mod tests {
         assert!(help("[future]\n", "").unwrap().contains("newer tpl3k"));
         assert!(help("[questions.x]\ntype = \"future\"\n", "").is_some());
         assert!(help("", "[future]\n").is_some());
+        let moved = help("", "[template]\nname = \"t\"\n").unwrap();
+        assert!(moved.contains("template.toml"));
         assert!(help("[questions.x]\ntype = 1\n", "").is_none());
         assert!(help("not toml", "").is_none());
     }
