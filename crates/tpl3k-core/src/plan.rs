@@ -423,9 +423,14 @@ pub fn plan(
             continue;
         };
         let ignored = strategy(&rules, None, path, "") == Strategy::Ignore;
-        if ignored || base.strategy == Strategy::CreateOnly {
+        if ignored {
             continue;
         }
+        // A create-only file that was there before tpl3k has its own content's hash in the
+        // lock: only a known rendering of the template can go.
+        let create_only = base.strategy == Strategy::CreateOnly;
+        let known = !create_only || inputs.bases.contains_key(&base.hash);
+        let unchanged = hash(content) == base.hash;
         // append: the unchanged blocks go, the user's lines stay.
         if base.strategy == Strategy::Append
             && hash(content) != base.hash
@@ -443,10 +448,14 @@ pub fn plan(
                 continue;
             }
         }
-        if hash(content) == base.hash {
+        if known && unchanged {
             actions.push(Action::Delete { path: path.clone() });
         } else {
-            let reason = if base.conflict {
+            let reason = if create_only && unchanged {
+                "no longer generated, perhaps yours: kept, no longer tracked, delete it if not needed"
+            } else if create_only {
+                "no longer generated but yours: kept, no longer tracked, delete it if not needed"
+            } else if base.conflict {
                 "no longer generated, conflict still open: kept, no longer tracked"
             } else {
                 "no longer generated but changed locally: kept, no longer tracked"
@@ -517,29 +526,42 @@ fn moves(
             .collect();
         let target = &targets[layers[0]];
         let source = target.tree[path].source.as_str();
-        let Some([from]) = gone.get(&(&names[..], source)).map(Vec::as_slice) else {
-            continue;
-        };
         if old.files.contains_key(path)
             || inputs.layer.is_some_and(|l| !names.iter().any(|n| n == l))
             || strategy(rules, Some(target.spec), path, source) == Strategy::Ignore
-            // Another item in a loop's list is another file, not a new name.
-            || target.spec.is_loop(source)
         {
             continue;
         }
+        // One file seen under both names: macOS and Windows ignore the case. Whatever its
+        // source: deleting the old name would delete the new one.
+        let there = inputs.local.get(path);
+        let same_file = |from: &String| {
+            inputs.local.get(from) == there && from.to_lowercase() == path.to_lowercase()
+        };
+        if there.is_some()
+            && let Some(from) = gone.values().flatten().find(|from| same_file(from))
+        {
+            if !moves.values().any(|f| f == *from) {
+                moves.insert(path.clone(), (*from).clone());
+            }
+            continue;
+        }
+        let Some([from]) = gone.get(&(&names[..], source)).map(Vec::as_slice) else {
+            continue;
+        };
+        // Another item in a loop's list is another file, not a new name.
+        if target.spec.is_loop(source) || moves.values().any(|f| f == *from) {
+            continue;
+        }
         let file = &old.files[*from];
-        let follows = match (inputs.local.get(*from), inputs.local.get(path)) {
+        let follows = match (inputs.local.get(*from), there) {
             (Some(mine), None) => {
                 // Open without markers: a `.tpl3k-new` may be next to it, to resolve there.
                 let no_markers = file.strategy != Strategy::Append && !has_markers(mine);
                 let changed = hash(mine) != file.hash || file.strategy == Strategy::CreateOnly;
                 changed && !(file.conflict && no_markers)
             }
-            // One file seen under both names: macOS and Windows ignore the case.
-            (Some(mine), Some(there)) => {
-                mine == there && from.to_lowercase() == path.to_lowercase()
-            }
+            (Some(_), Some(_)) => false,
             // Deleted: it stays so. Already at the new path: moved by the user.
             (None, None) => true,
             (None, Some(there)) => {
@@ -1352,6 +1374,61 @@ mod tests {
             w.sync(&s, &at("OLD", v2), &r),
             ["move old OLD", "write OLD"]
         );
+    }
+
+    #[test]
+    fn a_create_only_file_no_longer_generated() {
+        let s = spec("[files.k]\nstrategy = \"create-only\"\n");
+        let (r, v1, gone) = (IndexMap::new(), tree(&[("k", "1\n")]), tree(&[]));
+
+        // Never changed, even when the template has since: deleted.
+        let mut w = World::default();
+        w.sync(&s, &v1, &r);
+        w.sync(&s, &tree(&[("k", "2\n")]), &r);
+        assert_eq!(w.text("k"), "1\n");
+        assert_eq!(w.sync(&s, &gone, &r), ["delete k"]);
+
+        // Changed: kept, and said once.
+        let mut w = World::default();
+        w.sync(&s, &v1, &r);
+        w.set("k", "mine\n");
+        assert_eq!(w.sync(&s, &gone, &r), ["skip k"]);
+        assert_eq!(w.text("k"), "mine\n");
+        assert!(w.sync(&s, &gone, &r).is_empty());
+
+        // There before tpl3k, never changed since: the user's, kept.
+        let mut w = World::with(&[("k", "mine\n")]);
+        w.sync(&s, &v1, &r);
+        assert_eq!(w.sync(&s, &gone, &r), ["skip k"]);
+        assert_eq!(w.text("k"), "mine\n");
+
+        // Its rendering not known any more (a fresh clone): kept.
+        let mut w = World::default();
+        w.sync(&s, &v1, &r);
+        w.bases.clear();
+        assert_eq!(w.sync(&s, &gone, &r), ["skip k"]);
+        assert_eq!(w.text("k"), "1\n");
+    }
+
+    #[test]
+    fn the_template_changes_the_case_of_a_name() {
+        // macOS and Windows show the one file under both names.
+        let (r, v1, v2) = (
+            IndexMap::new(),
+            tree(&[("Readme", "1\n")]),
+            tree(&[("README", "1\n")]),
+        );
+        for rule in ["", "[files.X]\nstrategy = \"create-only\"\n"] {
+            let (s1, s2) = (
+                spec(&rule.replace('X', "Readme")),
+                spec(&rule.replace('X', "README")),
+            );
+            let mut w = World::default();
+            w.sync(&s1, &v1, &r);
+            w.set("README", "1\n");
+            assert_eq!(w.sync(&s2, &v2, &r), ["move Readme README"], "{rule}");
+            assert!(w.lock.files.contains_key("README") && w.lock.files.len() == 1);
+        }
     }
 
     #[test]

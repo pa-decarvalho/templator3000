@@ -440,3 +440,29 @@ fn a_moved_link_keeps_its_content() {
     assert!(read(p, "shared.py").ends_with("mine()\n"));
     assert!(!p.join("src/Old").exists());
 }
+
+#[test]
+fn the_template_changes_the_case_of_a_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("tpl/.tpl3k")).unwrap();
+    fs::create_dir_all(d.join("tpl/template")).unwrap();
+    let spec = "[template]\nname = \"t\"\n";
+    fs::write(d.join("tpl/.tpl3k/template.toml"), spec).unwrap();
+    fs::write(d.join("tpl/template/Readme.md"), "1\n").unwrap();
+    let p = &d.join("proj");
+    fs::create_dir(p).unwrap();
+    tpl3k(p, &["init", "../tpl"]);
+
+    fs::remove_file(d.join("tpl/template/Readme.md")).unwrap();
+    fs::write(d.join("tpl/template/README.md"), "2\n").unwrap();
+    tpl3k(p, &["sync"]);
+    assert_eq!(read(p, "README.md"), "2\n");
+    let names: Vec<_> = fs::read_dir(p)
+        .unwrap()
+        .map(|f| f.unwrap().file_name())
+        .filter(|f| f != ".tpl3k")
+        .collect();
+    assert_eq!(names, ["README.md"]);
+    assert_eq!(tpl3k(p, &["sync"]), "Up to date.\n");
+}
