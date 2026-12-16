@@ -103,7 +103,7 @@ A full example: [Several templates](several-templates.md).
 - To write a list or a text with its quotes in a JSON, TOML or YAML file, use
   `tojson`: `run = {{ commands | tojson }}` gives `run = ["make", "echo \"ok\""]`.
   As in Jinja, `<`, `>`, `&` and `'` are written `\u003c`...: the same text
-  once read.
+  once read. In TOML, not for a table: JSON's `{"a": 1}` is not TOML.
 - File and folder names are always rendered: `src/{{ package_name }}/`.
 - `[files."<source path>"]`: `when` (generated only when it gives true),
   `for` (see below) and `strategy` (see [Strategies](project.md#strategies)).

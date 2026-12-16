@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use minijinja::syntax::SyntaxConfig;
-use minijinja::value::Serde;
-use minijinja::{Environment, UndefinedBehavior};
+use minijinja::value::{Kwargs, Serde, Value};
+use minijinja::{Environment, ErrorKind, UndefinedBehavior};
 
 use crate::Error;
 use crate::model::{FileEntry, TemplateSpec, Tree};
@@ -275,6 +275,16 @@ fn env() -> Environment<'static> {
             .keep_trailing_newline(true)
             .build()
             .expect("syntax"),
+    );
+    // MiniJinja's own writes `null` for an undefined variable, whatever the behavior set.
+    env.add_filter(
+        "tojson",
+        |value: &Value, indent: Option<Value>, args: Kwargs| {
+            if value.is_undefined() {
+                return Err(ErrorKind::UndefinedError.into());
+            }
+            minijinja::filters::tojson(value, indent, args)
+        },
     );
     env
 }
@@ -548,6 +558,9 @@ when = "{{ click }}"
             assert_eq!(list, ["a \"b\"", "c\\d"], "{path}");
             assert_eq!(rest, r#"{"k": true} e "f""#, "{path}");
         }
+        // A typo is an error, as everywhere else.
+        let r = paths("", &[("x.j2", "{{ nope | tojson }}")]);
+        assert!(matches!(r, Err(Error::Render { .. })), "{r:?}");
     }
 
     #[test]
