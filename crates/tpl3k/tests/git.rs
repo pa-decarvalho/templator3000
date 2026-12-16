@@ -237,6 +237,16 @@ fn init_pins_the_major_version() {
     );
     assert!(read(&project, ".tpl3k/project.toml").contains("version = \"^1.0.0\""));
 
+    // Without a sync too.
+    tpl3k(
+        &project,
+        &["init", &src, "--project", "later", "--no-sync"],
+        0,
+    );
+    let later = read(&project, "later/.tpl3k/project.toml");
+    assert!(later.contains("version = \"^1.0.0\""), "{later}");
+    assert!(later.contains("# greeting = \"hello\""), "{later}");
+
     // The template is read once from Git, even when the bases are rebuilt from it.
     fs::remove_dir_all(project.join(".tpl3k/cache")).unwrap();
     fs::write(project.join("hello.txt"), "hi\n-\n-\nv1.0\n").unwrap();

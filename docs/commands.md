@@ -2,9 +2,9 @@
 
 | Command | What it does |
 | --- | --- |
-| `init [<src>]` | Create `.tpl3k/project.toml`; with a template, ask its questions, then sync |
+| `init [<src>]` | Create `.tpl3k/project.toml`; with a template, ask its questions, then sync. `--no-sync`: [only write the questions](getting-started.md#see-every-question-first) |
 | `sync` | Bring the project in line with the manifest. `--dry-run`, `--no-input`, `--restore <path>`, `--layer <name>` (only that layer's files) |
-| `add <src>` | Add a layer (`--name`, `--version`; a Git release gets `^X.Y.Z`), ask its questions, then sync |
+| `add <src>` | Add a layer (`--name`, `--version`; a Git release gets `^X.Y.Z`), ask its questions, then sync. `--no-sync` as for `init` |
 | `remove <name>` | Remove a layer, then sync: its unchanged files are deleted, the changed ones kept |
 | `set <layer>.<key>=<value>` | Change an answer (`vars.<key>` for `[vars]`), then sync; the value is TOML, else text |
 | `diff [<path>]` | Show what a sync would change |

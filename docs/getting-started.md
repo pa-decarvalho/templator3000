@@ -27,6 +27,32 @@ use_click = true
 does: later upgrades keep compatible versions (the same major; the same
 minor for `0.x`).
 
+### See every question first
+
+A question that has a default is not asked. To see them all, stop before the
+sync:
+
+```console
+$ tpl3k init https://github.com/pa-decarvalho/tpl3k-template-example --project my-app --no-sync
+```
+
+The manifest then holds the template's questions, as comments:
+
+```toml
+[layers.answers]
+# Project name: lowercase letters, digits and dashes
+# project_name = "my-app"
+
+# Lowest Python version supported ("3.12", "3.13", "3.14")
+# python_version = "3.12"
+```
+
+Remove the `#` before a name to answer it, then run `tpl3k sync`. A line left
+as a comment follows the template, even when its default changes later. A
+question without a default says `required`: `sync` asks it when it is left so (but a `table` is
+never asked: answer it there). `tpl3k add --no-sync` does the same
+for one more template.
+
 ## Edit it
 
 The files are yours: change them, delete them. `tpl3k status` says, for
