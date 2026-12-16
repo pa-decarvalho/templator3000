@@ -20,6 +20,9 @@ pub struct TemplateSpec {
     /// Values computed from the answers, never asked, in declaration order.
     #[serde(default)]
     pub computed: IndexMap<String, String>,
+    /// What the answers must not be together.
+    #[serde(default)]
+    pub checks: Vec<Check>,
     /// Values the layers after this one read as `layers.<name>.<key>`, rendered after
     /// `[computed]`.
     #[serde(default)]
@@ -74,6 +77,15 @@ pub enum QuestionType {
     Multichoice,
     List,
     Table,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Check {
+    /// Rendered, after `[computed]`: the answers are refused when it gives `true`.
+    pub when: String,
+    /// Rendered: what to tell the user.
+    pub error: String,
 }
 
 #[derive(Debug, Deserialize)]

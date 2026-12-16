@@ -28,6 +28,19 @@ pub fn render(
         let value = eval(&env, expr, &ctx, &format!("computed.{name}"))?;
         ctx.insert(name.clone(), value);
     }
+    let mut reasons = Vec::new();
+    for (i, check) in spec.checks.iter().enumerate() {
+        let at = format!("checks[{i}]");
+        if is_true(eval(&env, &check.when, &ctx, &at)?, &at)? {
+            reasons.push(render_str(&env, &check.error, &ctx, &at)?);
+        }
+    }
+    if !reasons.is_empty() {
+        return Err(Error::RefusedAnswers {
+            template: spec.template.name.clone(),
+            reasons,
+        });
+    }
     let mut exports = toml::Table::new();
     for (name, expr) in &spec.exports {
         let value = eval(&env, expr, &ctx, &format!("exports.{name}"))?;
@@ -539,6 +552,42 @@ when = "{{ click }}"
         v.iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn checks_refuse_answers_together() {
+        let render = |checks: &str, answers: &str| {
+            let spec = format!(
+                "[template]\nname = \"t\"\n[computed]\non_github = \"{{{{ ci == 'github' }}}}\"\n{checks}"
+            );
+            let spec = TemplateSpec::parse(&spec).unwrap();
+            render(
+                &spec,
+                &tree(&[("a", "")]),
+                &toml::from_str(answers).unwrap(),
+            )
+        };
+        let checks = r#"
+[[checks]]
+when = "{{ 'zizmor' in tools and not on_github }}"
+error = "zizmor needs GitHub, not {{ ci }}"
+[[checks]]
+when = "{{ tools | unique | list | length != tools | length }}"
+error = "a tool is there twice"
+"#;
+        assert!(render(checks, "ci = \"github\"\ntools = [\"zizmor\"]").is_ok());
+        assert!(render(checks, "ci = \"gitlab\"\ntools = [\"ruff\"]").is_ok());
+        // All the reasons at once.
+        let err = render(checks, "ci = \"gitlab\"\ntools = [\"zizmor\", \"zizmor\"]").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "the template \"t\" refuses these answers:\n\
+             - zizmor needs GitHub, not gitlab\n- a tool is there twice"
+        );
+        // Not a condition.
+        let check = "[[checks]]\nwhen = \"{{ ci }}\"\nerror = \"no\"\n";
+        let err = render(check, "ci = \"x\"").unwrap_err();
+        assert!(matches!(err, Error::InvalidTemplate(_)), "{err}");
     }
 
     #[test]

@@ -82,6 +82,21 @@ be rendered again, so your changes would conflict with the template's.
 
 The defaults are checked as the answers are, when the template loads.
 
+### Answers that do not go together
+
+`[[checks]]` refuses a combination of answers: when `when` gives `true`,
+`tpl3k` shows `error` and writes no file.
+
+```toml
+[[checks]]
+when = "{{ 'zizmor' in tools and ci != 'github' }}"
+error = "zizmor needs ci = \"github\", not {{ ci }}"
+```
+
+Both can use the answers, the `[computed]` values and the earlier layers'
+exports. Every check is tried, and all the errors are shown together. A
+`tpl3k` too old to know `[[checks]]` refuses the template.
+
 ## Several layers
 
 A project can stack templates. A question of the same name in several of

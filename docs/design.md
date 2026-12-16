@@ -103,6 +103,11 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   a `table` answer is never asked. Every answer is checked against its type,
   its `choices` and its `validate`; so are the defaults, when the template
   loads.
+- `[[checks]]` (#122): answers that cannot go together, each with a `when`
+  and an `error`, both rendered after `[computed]` and before anything else,
+  so before any write. All the errors are shown at once. A check says what is
+  wrong (`when` true: refused), so that `when` means "applies" here too. A
+  base rendered again from the lock passes them: its answers did.
 - A text that is only `{{ expr }}` (a computed value, a `when`) is evaluated
   as an expression and keeps its type: a computed `false` stays false. Any
   other text renders to a string. `when` must give true or false, and each
