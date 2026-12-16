@@ -8,6 +8,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use toml_edit::DocumentMut;
 
+use super::TemplateSpec;
 use crate::Error;
 
 #[derive(Debug, Default, Deserialize)]
@@ -170,18 +171,64 @@ impl ManifestFile {
         if let Some(version) = version {
             layer.insert("version", value(version));
         }
-        match self.doc.get_mut("layers") {
-            None => {
-                let mut layers = toml_edit::ArrayOfTables::new();
-                layers.push(layer);
-                self.doc.insert("layers", Item::ArrayOfTables(layers));
-            }
-            Some(Item::ArrayOfTables(layers)) => layers.push(layer),
-            Some(Item::Value(Value::Array(layers))) => layers.push(layer.into_inline_table()),
-            Some(_) => unreachable!("parsed as a list of layers"),
+        if let Some(Item::Value(Value::Array(layers))) = self.doc.get_mut("layers") {
+            layers.push(layer.into_inline_table());
+            // Parsed again: the new layer is checked as any other.
+            *self = Self::parse(&self.doc.to_string())?;
+            return Ok(());
         }
-        // Parsed again: the new layer is checked as any other.
-        *self = Self::parse(&self.doc.to_string())?;
+        // At the end of the text: what follows the last layer, comments too, stays with it.
+        self.append(&format!("[[layers]]\n{layer}"))?;
+        Ok(())
+    }
+
+    /// Writes the questions of `spec`, the last layer's template, as comments in its
+    /// `[layers.answers]`: seen, but a default is not frozen in the project. The layer was just
+    /// added, as `[[layers]]`.
+    pub fn add_questions(&mut self, spec: &TemplateSpec) -> Result<(), Error> {
+        if spec.questions.is_empty() {
+            return Ok(());
+        }
+        let mut text = String::from(
+            "[layers.answers]\n\
+             # The template's questions. To answer one, remove the `#` before its name; the\n\
+             # others keep the value shown.\n",
+        );
+        for (name, q) in &spec.questions {
+            let choices: Vec<_> = q.choices.iter().map(ToString::to_string).collect();
+            let about = match (&q.help, choices.is_empty()) {
+                (help, true) => help.clone().unwrap_or_default(),
+                (None, false) => choices.join(", "),
+                (Some(help), false) => format!("{help} ({})", choices.join(", ")),
+            };
+            let key = toml_edit::Key::new(name);
+            let answer = match (self.manifest.vars.get(name), &q.default) {
+                (Some(var), _) => format!("{key} = {var}  # from [vars]"),
+                (None, Some(default)) => format!("{key} = {default}"),
+                (None, None) => {
+                    let kind = format!("{:?}", q.kind).to_lowercase();
+                    format!("{key} =  # required: {kind}")
+                }
+            };
+            text.push('\n');
+            for line in about.lines().chain(answer.lines()) {
+                text += if line.is_empty() { "#" } else { "# " };
+                text += line;
+                text.push('\n');
+            }
+        }
+        self.append(&text)
+    }
+
+    /// Adds `text` at the end of the document.
+    fn append(&mut self, text: &str) -> Result<(), Error> {
+        let before = self.doc.to_string();
+        let gap = match before.trim_end() {
+            "" => "",
+            _ if text.starts_with("[[") => "\n\n",
+            _ => "\n",
+        };
+        *self = Self::parse(&format!("{}{gap}{text}", before.trim_end()))?;
         Ok(())
     }
 
@@ -353,6 +400,66 @@ strategy = "ignore"
             again.manifest().layers[1].answers["z"].as_integer(),
             Some(3)
         );
+    }
+
+    #[test]
+    fn questions_are_comments_of_their_layer() {
+        let spec = r#"
+[template]
+name = "t"
+[questions.ci]
+type = "choice"
+help = "CI platform"
+choices = ["github", "none"]
+[questions.owner]
+type = "string"
+default = "me"
+[questions.note]
+type = "string"
+help = "One\n\ntwo"
+default = "a\n\nb\n"
+[questions."a b"]
+type = "table"
+default = { x = 1 }
+"#;
+        let spec = TemplateSpec::parse(spec).unwrap();
+        let mut m = ManifestFile::parse(
+            "[vars]\nowner = \"us\"\n[[layers]]\nsrc = \"a\"\n# mine\n[files.x]\nstrategy = \"merge\"\n# last\n",
+        )
+        .unwrap();
+        let before = m.to_string();
+        m.add_layer("b", None, None).unwrap();
+        m.add_questions(&spec).unwrap();
+        m.add_layer("c", None, None).unwrap();
+        let text = m.to_string();
+        assert!(text.starts_with(&before), "{text}");
+        assert!(
+            text.contains(
+                "\n# CI platform (\"github\", \"none\")\n# ci =  # required: choice\n\n\
+                 # owner = \"us\"  # from [vars]\n\n# One\n#\n# two\n"
+            ),
+            "{text}"
+        );
+        assert!(text.ends_with("\n\n[[layers]]\nsrc = \"c\"\n"), "{text}");
+        assert!(m.manifest().layers[1].answers.is_empty());
+
+        // Without their `#`, the lines are the answers shown, in the right layer.
+        let start = text.find("# ci =").unwrap();
+        let answered: String = text[start..]
+            .lines()
+            .filter(|l| !["# One", "# two"].contains(l))
+            .map(|l| l.strip_prefix("# ").or(l.strip_prefix('#')).unwrap_or(l))
+            .map(|l| l.replace("ci = ", "ci = \"none\"") + "\n")
+            .collect();
+        let m = ManifestFile::parse(&(text[..start].to_owned() + &answered)).unwrap();
+        let answers = &m.manifest().layers[1].answers;
+        assert_eq!(answers["ci"].as_str(), Some("none"));
+        assert_eq!(answers["note"].as_str(), Some("a\n\nb\n"));
+        assert_eq!(answers["a b"]["x"].as_integer(), Some(1));
+
+        // Inline layers have no place for comments.
+        let mut m = ManifestFile::parse("layers = [{ src = \"a\" }]\n").unwrap();
+        assert!(m.add_questions(&spec).is_err());
     }
 
     #[test]

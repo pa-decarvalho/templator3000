@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use clap::{ColorChoice, CommandFactory, Parser, Subcommand, ValueEnum};
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
-use tpl3k_core::model::ManifestFile;
+use tpl3k_core::model::{Layer, ManifestFile};
 use tpl3k_core::{render, resolve};
 
 /// Generate projects from one or more templates and keep them up to date.
@@ -48,6 +48,9 @@ enum Command {
     Init {
         /// Template to use as the first layer
         src: Option<String>,
+        /// Only write the manifest, with the template's questions to answer there
+        #[arg(long)]
+        no_sync: bool,
     },
     /// Add a layer, ask its missing answers, then sync
     Add {
@@ -58,6 +61,9 @@ enum Command {
         /// Its name, by default the last part of src
         #[arg(long)]
         name: Option<String>,
+        /// Only edit the manifest, with the template's questions to answer there
+        #[arg(long)]
+        no_sync: bool,
     },
     /// Remove a layer, then sync: its unchanged files are deleted, the changed ones kept
     Remove { name: String },
@@ -119,12 +125,19 @@ fn run(cli: Cli) -> Result<u8> {
         cli.project.join(sync::MANIFEST)
     };
     match cli.command {
-        Command::Init { src } => {
+        Command::Init { src, no_sync } => {
             // The folder exists before the source is stored relative to it.
             std::fs::create_dir_all(&cli.project).into_diagnostic()?;
             let src = src.map(|s| relative_to_root(&cli.project, s));
-            init(manifest, src.as_deref())?;
-            if src.is_none() {
+            let mut new = ManifestFile::new(src.as_deref());
+            if no_sync && src.is_some() {
+                add_questions(&mut new, &cli.project, git)?;
+            }
+            init(manifest, &new)?;
+            if no_sync && src.is_some() {
+                println!("Answer its questions there, then run `tpl3k sync`");
+            }
+            if no_sync || src.is_none() {
                 return Ok(0);
             }
             let written = sync::sync(manifest, false, false, git, None, None).map_err(|e| {
@@ -172,8 +185,22 @@ fn run(cli: Cli) -> Result<u8> {
             };
             upgrade::upgrade(manifest, git, name.as_deref(), latest).map(conflicts)
         }
-        Command::Add { src, version, name } => {
+        Command::Add {
+            src,
+            version,
+            name,
+            no_sync,
+        } => {
             let src = relative_to_root(&cli.project, src);
+            if no_sync {
+                let mut edited = read_manifest(manifest)?;
+                edited.add_layer(&src, name.as_deref(), version.as_deref())?;
+                add_questions(&mut edited, &cli.project, git)?;
+                sync::write_atomic(manifest, edited.to_string().as_bytes(), false)?;
+                println!("Edited {}", manifest.display());
+                println!("Answer its questions there, then run `tpl3k sync`");
+                return Ok(0);
+            }
             let mut added = String::new();
             let written = edit_then_sync(manifest, git, |m| {
                 m.add_layer(&src, name.as_deref(), version.as_deref())?;
@@ -283,9 +310,15 @@ fn parse_value(text: &str) -> toml::Value {
     }
 }
 
-/// After `init` or `add` from a Git template resolved to a release: `version = "^X.Y.Z"`, so
+/// For a Git template resolved to a release, when the manifest asks for nothing: `^X.Y.Z`, so
 /// that `upgrade` keeps compatible versions (the same major, the same minor for 0.x), as
 /// `cargo add` does.
+fn pinned_version(layer: &Layer, tag: &str) -> Option<String> {
+    let free = layer.version.is_none() && layer.branch.is_none() && layer.rev.is_none();
+    (free && git::is_git(&layer.src)).then(|| resolve::pin_major(tag))?
+}
+
+/// After `init` or `add`: writes the `pinned_version` of what was synced.
 fn pin_major(manifest_path: &Path, name: &str) -> Result<()> {
     let mut manifest = read_manifest(manifest_path)?;
     let (_, lock) = sync::read_lock(&sync::root(manifest_path))?;
@@ -304,11 +337,7 @@ fn pin_major(manifest_path: &Path, name: &str) -> Result<()> {
     let Some(tag) = &locked.resolved_version else {
         return Ok(());
     };
-    let free = layer.version.is_none() && layer.branch.is_none() && layer.rev.is_none();
-    if let Some(version) = resolve::pin_major(tag)
-        && git::is_git(&layer.src)
-        && free
-    {
+    if let Some(version) = pinned_version(layer, tag) {
         manifest.set_version(index, &version);
         sync::write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
         println!("version = {version:?} in {}", manifest_path.display());
@@ -316,8 +345,28 @@ fn pin_major(manifest_path: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn init(path: &Path, src: Option<&str>) -> Result<()> {
-    let manifest = ManifestFile::new(src);
+/// `--no-sync`: the questions of the last layer's template, and the version `init` pins.
+fn add_questions(manifest: &mut ManifestFile, root: &Path, git: git::Git) -> Result<()> {
+    let index = manifest.manifest().layers.len() - 1;
+    let layer = &manifest.manifest().layers[index];
+    let spec = if git::is_git(&layer.src) {
+        let repo = git.repo(root, &layer.src)?;
+        repo.fetch()?;
+        let (tag, commit) = repo.resolve(layer)?;
+        if let Some(version) = tag.and_then(|t| pinned_version(layer, &t)) {
+            manifest.set_version(index, &version);
+        }
+        repo.read(&commit)?.0
+    } else {
+        template::read(&root.join(&layer.src))?.0
+    };
+    manifest
+        .add_questions(&spec)
+        .into_diagnostic()
+        .wrap_err("--no-sync needs the layers written as [[layers]]")
+}
+
+fn init(path: &Path, manifest: &ManifestFile) -> Result<()> {
     // create_new: never overwrite an existing manifest.
     std::fs::create_dir_all(path.parent().unwrap_or(path))
         .and_then(|()| std::fs::File::create_new(path))

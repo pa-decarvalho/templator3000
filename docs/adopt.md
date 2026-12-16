@@ -9,8 +9,10 @@ template has it too. Then write the
 manifest, with the answers that describe the project as it is:
 
 ```console
-$ tpl3k init
+$ tpl3k init https://github.com/pa-decarvalho/tpl3k-template-example --no-sync
 ```
+
+It writes the template's questions as comments; answer those that differ:
 
 ```toml
 # .tpl3k/project.toml
@@ -80,7 +82,7 @@ Then, in each project:
 
 1. Run `copier update` a last time, so that the project is close to the
    template, and commit.
-2. Write `.tpl3k/project.toml` as above, with the answers of
+2. Write `.tpl3k/project.toml` as above, with the answers from
    `.copier-answers.yml` (not its `_commit` and `_src_path`).
 3. `tpl3k sync`, and sort the conflicts: the files you never changed have
    none when the converted template gives the same text.
