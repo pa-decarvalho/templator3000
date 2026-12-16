@@ -335,7 +335,8 @@ The work is in #11.
   also tests on macOS (#133): GitHub often has no macOS runner, no test has
   failed there only, and Windows finds the bugs of case too. `test`, the
   required check, waits for the systems that run. Rejected: Linux alone on
-  ordinary pull requests, as nothing else tests Windows before a release.
+  ordinary pull requests, as a Windows bug would show only on the release
+  one, among several merged changes.
 - The release pull request also builds for every platform (#131), so a build
   that breaks is seen before the tag. It is not a required check: a job that got no runner, as
   on macOS, is run again. Releasaurus updates it after every merge,
