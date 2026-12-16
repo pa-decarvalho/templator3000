@@ -331,9 +331,13 @@ The work is in #11.
 - The binaries (`tpl3k-<target>.tar.gz`, `.zip` on Windows, each with its
   `.sha256`) are made by `mise run build` and uploaded by `mise run publish`.
   Linux binaries are static (musl), whatever the distribution's glibc.
-- Pull requests only lint and test, on Linux, macOS and Windows; the release
-  one also builds for every platform (#131), so a build that breaks is seen
-  before the tag. It is not a required check: a job that got no runner, as
+- Pull requests only lint and test, on Linux and Windows. The release one
+  also tests on macOS (#133): GitHub often has no macOS runner, no test has
+  failed there only, and Windows finds the bugs of case too. `test`, the
+  required check, waits for the systems that run. Rejected: Linux alone on
+  ordinary pull requests, as nothing else tests Windows before a release.
+- The release pull request also builds for every platform (#131), so a build
+  that breaks is seen before the tag. It is not a required check: a job that got no runner, as
   on macOS, is run again. Releasaurus updates it after every merge,
   also for the commits it leaves out of the changelog. Rejected: building on
   every pull request. Their tests compile the same code, but not the musl and
