@@ -552,10 +552,42 @@ when = "{{ click }}"
         for key in ["d/*.toml", "d/a.toml", "**/*.md", "e/*", "[id.ts"] {
             assert!(check(key, merge).is_ok(), "{key}");
         }
-        for key in ["d/*.yml", "d/b.toml", "x/**", "[x", "e/{{ y }}.md"] {
+        for key in ["d/*.yml", "d/b.toml", "x/**", "e/{{ y }}.md", "e/*.txt"] {
             let r = check(key, merge);
             assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{key}: {r:?}");
         }
+        let r = check("d/{a,b", merge);
+        assert!(matches!(r, Err(Error::Glob { .. })), "{r:?}");
+        // What cannot be known from the name is never refused.
+        for (name, key) in [
+            (
+                "s/{% for s in services %}{{ s }}{% endfor %}/main.py",
+                "s/api/*",
+            ),
+            ("{{ 'config' }}/a.toml", "config/*.toml"),
+            ("{%if true%}a.toml{%else%}b.yml{%endif%}", "*.toml"),
+            (
+                "{% if true %}a.toml{% endif %}{% if false %}b{% endif %}",
+                "*.toml",
+            ),
+            ("{% if true -%} a.toml {%- endif %}", "a.toml"),
+            ("a {%- if true %}.toml{% endif %}", "a.toml"),
+            ("{# note #}a.toml", "a.toml"),
+        ] {
+            let r = paths(&format!("[files.\"{key}\"]\n{merge}\n"), &[(name, "")]);
+            assert!(r.is_ok(), "{name} {key}: {r:?}");
+        }
+        // A source path is only that, even when it reads as a glob.
+        let spec = "[template]\nname = \"t\"\n[files.\"[id].ts\"]\nstrategy = \"create-only\"\n";
+        let spec = TemplateSpec::parse(spec).unwrap();
+        render(
+            &spec,
+            &tree(&[("[id].ts", ""), ("i.ts", "")]),
+            &toml::Table::new(),
+        )
+        .unwrap();
+        let of = |path: &str| spec.rule(path, path, |r| r.strategy);
+        assert!(of("[id].ts").is_some() && of("i.ts").is_none());
         // Whether and how often a file is generated: one source path only.
         for rule in ["when = \"{{ true }}\"", "for = \"s in services\""] {
             let r = check("d/*.toml", rule);

@@ -113,7 +113,8 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   and `for` decide whether and where the file is generated. Among the
   template's rules, the last that matches and sets the field wins, an exact
   path or not. What a glob matches depends on the answers, so the check for
-  typos compares it with the source paths without their `{% %}`.
+  typos only refuses one that no source path can give: it compares what is
+  certain, a name's text before its first tag and after its last.
 - Only `.j2` files go through minijinja, which drops the suffix; the others
   are copied as is, so the `{{ }}` of GitLab CI or Helm need no escaping.
   File and folder names are always rendered.
@@ -469,8 +470,8 @@ template/src/{% if use_click %}cli.py{% endif %}.j2
 - `.tpl3k/template.toml` keeps what a name cannot carry well: `when` and
   `for` (`for = "X in Y"`, per file) with filters or comparisons, then
   `strategy` and `lists`. Windows forbids `| : " < > * ?` in file names, and
-  a long expression is unreadable there. A `[files]` key is the source path
-  as written, `{% %}` included; a `for` both in a name and in the config of
+  a long expression is unreadable there. Their `[files]` key is the source
+  path as written, `{% %}` included; a `for` both in a name and in the config of
   one file is an error.
 - `for` takes Jinja's `A, B in Y` too, for a table's `items`. `Y` must give
   a list: a text would give one file per letter. A variable that hides an

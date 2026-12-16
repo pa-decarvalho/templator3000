@@ -110,7 +110,9 @@ A full example: [Several templates](several-templates.md).
 - `[files."<glob>"]`: `strategy` and `lists` for every generated path it
   matches, as `[files."config/*.toml"]` (`*` goes through folders too, as in
   the project's manifest). The last rule that matches wins: put the
-  exceptions after. A rule that can match no file is an error.
+  exceptions after. `when` and `for` need a source path, not a glob. A rule
+  that can match no file is an error, as far as the names tell: what a
+  `{{ }}` or an `{% else %}` gives is not known.
 - The executable bit is kept; symlinks are refused.
 
 ### One file or folder per item

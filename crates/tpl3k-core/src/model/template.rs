@@ -1,6 +1,7 @@
 //! A template: `.tpl3k/template.toml` and the files of its `template/` folder (docs/design.md, #3).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 use globset::{Glob, GlobMatcher};
 use indexmap::IndexMap;
@@ -30,6 +31,10 @@ pub struct TemplateSpec {
     /// The keys of `files` that can be a glob.
     #[serde(skip)]
     globs: BTreeMap<String, GlobMatcher>,
+    /// The keys of `files` that are a source path, known once the files are: never a glob, as
+    /// `[id].ts`.
+    #[serde(skip)]
+    exact: OnceLock<BTreeSet<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -100,6 +105,35 @@ fn key(source: &str) -> &str {
     source.strip_suffix(".j2").unwrap_or(source)
 }
 
+/// A source path with Jinja in it.
+fn is_template(key: &str) -> bool {
+    key.contains("{%") || key.contains("{{") && key.contains("}}")
+}
+
+/// Whether `glob` can match a path that the source `name` generates, whatever the answers:
+/// never a wrong no. A name whose Jinja is only whole `{% if %}x{% endif %}` is known; of
+/// another, only what comes before its first tag and after its last one is.
+fn can_match(glob: &str, matcher: &GlobMatcher, name: &str) -> bool {
+    let whole_if = regex::Regex::new(r"^\{% if [^%]*%\}([^{}]*)\{% endif %\}$").expect("regex");
+    let parts: Vec<_> = name.split('/').map(|p| whole_if.replace(p, "$1")).collect();
+    let name = parts.join("/");
+    let Some(first) = ["{%", "{{", "{#"].iter().filter_map(|t| name.find(t)).min() else {
+        return matcher.is_match(&name);
+    };
+    let last = ["%}", "}}", "#}"]
+        .iter()
+        .filter_map(|t| name.rfind(t))
+        .max();
+    // A tag's `-` removes the spaces next to it.
+    let start = name[..first].trim_end();
+    let end = name[last.map_or(first, |i| i + 2)..].trim_start();
+    let special = |c: char| "*?[]{}\\".contains(c);
+    let glob_start = &glob[..glob.find(special).unwrap_or(glob.len())];
+    let glob_end = &glob[glob.rfind(special).map_or(0, |i| i + 1)..];
+    (start.starts_with(glob_start) || glob_start.starts_with(start))
+        && (end.ends_with(glob_end) || glob_end.ends_with(end))
+}
+
 impl TemplateSpec {
     /// The last rule that sets `field` for a generated file: by its source, or by a glob.
     pub fn rule<T>(
@@ -108,36 +142,42 @@ impl TemplateSpec {
         source: &str,
         field: impl Fn(&TemplateFileRule) -> Option<T>,
     ) -> Option<T> {
-        let glob = |k: &String| self.globs.get(k).is_some_and(|g| g.is_match(path));
+        let exact = |k: &String| self.exact.get().is_some_and(|e| e.contains(k));
+        let glob = |k: &String| !exact(k) && self.globs.get(k).is_some_and(|g| g.is_match(path));
         let mut rules = self.files.iter().rev();
         rules.find_map(|(k, rule)| (k == key(source) || glob(k)).then(|| field(rule))?)
     }
 
     /// Each `[files]` key names one of the sources, or is a glob that can match what they
-    /// generate: a typo is an error. The answers are not known here, so the names are compared
-    /// without their `{% %}`, and one with an `else` may be anything.
+    /// generate: a typo is an error.
     pub fn check_files<'a>(
         &self,
         sources: impl Iterator<Item = &'a String> + Clone,
     ) -> Result<(), Error> {
-        let tag = regex::Regex::new(r"\{%.*?%\}").expect("regex");
+        let exact = self.exact.get_or_init(|| {
+            let keys = sources.clone().map(|s| key(s));
+            keys.filter(|k| self.files.contains_key(*k))
+                .map(str::to_owned)
+                .collect()
+        });
         let bad = |k: &str, why: &str| Err(Error::InvalidTemplate(format!("[files.{k:?}] {why}")));
-        for (k, rule) in &self.files {
-            if sources.clone().any(|s| key(s) == k) {
-                continue;
+        for (k, rule) in self.files.iter().filter(|(k, _)| !exact.contains(*k)) {
+            if is_template(k) {
+                return bad(k, "matches no file");
             }
-            let matches = self.globs.get(k).is_some_and(|glob| {
-                sources.clone().any(|s| {
-                    s.contains("{% el")
-                        || s.contains("{%- el")
-                        || glob.is_match(&*tag.replace_all(key(s), ""))
-                })
-            });
-            if !matches {
+            let glob = Glob::new(k).map_err(|source| Error::Glob {
+                glob: k.clone(),
+                source,
+            })?;
+            let glob = glob.compile_matcher();
+            if !sources.clone().any(|s| can_match(k, &glob, key(s))) {
                 return bad(k, "matches no file");
             }
             if rule.when.is_some() || rule.each.is_some() {
-                return bad(k, "is a pattern: `when` and `for` need one source path");
+                return bad(
+                    k,
+                    "is not a file of the template's folder, as written there: `when` and `for` need one",
+                );
             }
         }
         Ok(())
@@ -154,11 +194,8 @@ impl TemplateSpec {
 
     pub fn parse(text: &str) -> Result<Self, Error> {
         let mut spec: Self = toml::from_str(text).map_err(Error::TemplateSpec)?;
-        // A source path may not be a valid glob, as `[id`: then it is only that.
-        let globs = spec
-            .files
-            .keys()
-            .filter(|k| !k.contains("{{") && !k.contains("{%"));
+        // A source path may not be a valid glob, as `[id`: `check_files` tells.
+        let globs = spec.files.keys().filter(|k| !is_template(k));
         spec.globs = globs
             .filter_map(|k| Some((k.clone(), Glob::new(k).ok()?.compile_matcher())))
             .collect();
