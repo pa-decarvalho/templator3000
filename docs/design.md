@@ -325,8 +325,12 @@ The work is in #11.
   workflow.
 - The binaries (`tpl3k-<target>.tar.gz`, `.zip` on Windows, each with its
   `.sha256`) are made by `mise run build` and uploaded by `mise run publish`.
-  Pull requests that change the code build them too. Linux binaries are
-  static (musl), whatever the distribution's glibc.
+  Linux binaries are static (musl), whatever the distribution's glibc.
+- Pull requests only lint and test, on Linux, macOS and Windows; the release
+  one also builds for every platform (#131), so a build that breaks is seen
+  before the tag. It is not a required check: a job that got no runner, as
+  on macOS, is run again. Rejected: building on every pull request, whose
+  tests compile the same code.
 - crates.io refuses path-only dependencies: `tpl3k-core` is published
   too, and `tpl3k` depends on it with a `version` (Releasaurus bumps it).
   `mise run cargo:publish`, after the binaries, publishes `tpl3k-core` then `tpl3k`, skipping a version

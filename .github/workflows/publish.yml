@@ -2,13 +2,13 @@
 # On a release tag X.Y.Z (pushed by Releasaurus, release.yml): builds tpl3k for each platform
 # and uploads the archives to that GitHub release, where mise's github: backend finds them;
 # publishes the wheels to PyPI, the crates to crates.io and the documentation to GitHub Pages.
-# Run it by hand on a tag to publish again (the site too: on an older tag, its site). On a pull request that changes the code, its
-# dependencies or this file: build only, without the macOS targets.
+# Run it by hand on a tag to publish again (the site too: on an older tag, its site).
+# On Releasaurus' release pull request: build only, to see before the tag what breaks (#131).
 name: Publish
 
 on:
   pull_request:
-    paths: [.github/workflows/publish.yml, .mise/**, Cargo.toml, Cargo.lock, "crates/**", pyproject.toml, README.md]
+    paths: [CHANGELOG.md] # only the release pull request changes it
   push:
     tags: ["[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels its older builds; a release's builds always finish.
+# An update of the release pull request cancels its older builds; a tag's always finish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -34,13 +34,6 @@ jobs:
           - aarch64-apple-darwin
           - x86_64-apple-darwin
           - x86_64-pc-windows-msvc
-        # On a pull request, no macOS build: its runners are often not available (#83).
-        # test.yml still compiles and tests natively on macOS arm64; the release build
-        # and the x86_64 cross-build are first tried on the tag. (An `include` would add
-        # the excluded targets back: the runner comes from the target.)
-        exclude:
-          - target: ${{ github.event_name == 'pull_request' && 'aarch64-apple-darwin' || 'none' }}
-          - target: ${{ github.event_name == 'pull_request' && 'x86_64-apple-darwin' || 'none' }}
     runs-on: >-
       ${{ contains(matrix.target, 'windows') && 'windows-latest'
       || contains(matrix.target, 'apple') && 'macos-latest'
