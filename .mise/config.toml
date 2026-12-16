@@ -1,7 +1,7 @@
 # templator3000's tools and tasks. A task is a file, .mise/tasks/<tool>/<stage>, run as
 # `mise run <tool>:<stage>`; `mise run <stage>` runs every tool's. CI runs `mise run lint`,
-# `mise run test` on pull requests, `mise run release` on main, then `build` and `publish`
-# on its tag (.github/workflows/publish.yml).
+# `mise run test` on pull requests, `mise run release` on main, `build` on the
+# release pull request, then `build` and `publish` on its tag (.github/workflows/publish.yml).
 min_version = "2026.11.0"
 
 [tools]
@@ -25,7 +25,7 @@ description = "Release (CI, on main)"
 depends = ["*:release"]
 
 [tasks.build]
-description = "Release binaries in dist/ (CI, after a release)"
+description = "Release binaries in dist/ (CI, on the release pull request and its tag)"
 depends = ["*:build"]
 
 [tasks.publish]

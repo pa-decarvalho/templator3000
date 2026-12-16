@@ -319,8 +319,9 @@ releases, installed with mise (`github:pa-decarvalho/tpl3k`), the
 `tpl3k` crate on crates.io (which also holds the name), and wheels on PyPI.
 The work is in #11.
 
-- Stages: lint and test on pull requests, release on main (Releasaurus tags
-  `X.Y.Z`), publish on the tag (`publish.yml`). Releasaurus must push with
+- Stages: lint and test on pull requests, build on the release one, release
+  on main (Releasaurus tags `X.Y.Z`), build and publish on the tag
+  (`publish.yml`). Releasaurus must push with
   `RELEASAURUS_GITHUB_TOKEN`: a tag made with the workflow token starts no
   workflow.
 - The binaries (`tpl3k-<target>.tar.gz`, `.zip` on Windows, each with its
@@ -329,8 +330,11 @@ The work is in #11.
 - Pull requests only lint and test, on Linux, macOS and Windows; the release
   one also builds for every platform (#131), so a build that breaks is seen
   before the tag. It is not a required check: a job that got no runner, as
-  on macOS, is run again. Rejected: building on every pull request, whose
-  tests compile the same code.
+  on macOS, is run again. Releasaurus updates it after every merge,
+  also for the commits it leaves out of the changelog. Rejected: building on
+  every pull request. Their tests compile the same code, but not the musl and
+  ARM binaries, the release profile, the wheels and the archives: such a
+  break, rare, is found on the release pull request.
 - crates.io refuses path-only dependencies: `tpl3k-core` is published
   too, and `tpl3k` depends on it with a `version` (Releasaurus bumps it).
   `mise run cargo:publish`, after the binaries, publishes `tpl3k-core` then `tpl3k`, skipping a version
