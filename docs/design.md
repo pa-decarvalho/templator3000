@@ -155,7 +155,8 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   stays deleted. Only when it is certain: one path gone and one new for that
   source, nothing at the new path, no conflict left without markers (its
   `.tpl3k-new` is next to it), and no loop (an item replaced by another is
-  another file). Else the new file is written and the old one, when
+  another file). A change of case alone, also by the template, is always a
+  move: macOS and Windows have one file under both names. Else the new file is written and the old one, when
   changed, kept. The user's own files in the old folder stay there. Moved by
   hand before the sync, or by a sync that was interrupted: the same.
 - The merge (`diffy`, the same output as `git merge-file`) works on LF line
@@ -174,8 +175,10 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   never updated), `ignore`. The template sets them per source
   file; the project's `[files."<glob>"]` rules win, the last match first.
 - A `create-only` file no longer rendered goes like any other (#120): deleted
-  if unchanged, else kept with a message. One that was there before tpl3k is
-  always kept: its hash in the lock is its own, not a rendering in the cache.
+  if unchanged, else kept with a message. Only a known
+  rendering of the template is deleted: one that was there before tpl3k, with
+  its own content, is kept, and so is any when the rendering is not in the
+  cache (a fresh clone).
   Before, it stayed without a word, and what reads it (mise, a CI) went on.
 - Every write goes to a temporary file renamed over the target; the lock is
   written last and only when it changed: an interrupted sync can be run
