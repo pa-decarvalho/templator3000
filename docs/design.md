@@ -237,10 +237,13 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   take `--no-sync` (#121): only the manifest is written, the questions as
   comments under `[layers.answers]`, so that a default stays the template's
   and is not frozen in the project. A question without a default is a comment
-  too, marked `required`: `sync` asks it, or fails with `--no-input`.
+  too, marked `required`: `sync` asks it (not a table), or fails with
+  `--no-input`.
   Rejected: asking every question with its default proposed, as Copier does
-  (many prompts in a row). `add` writes the new layer at the end of the
-  manifest, so that these comments stay with their layer.
+  (many prompts in a row). These comments stay with their layer: `add` writes
+  at the end of the manifest, `set` and a prompt put the answer in place of
+  its comment, `remove` takes the layer's commented answers with it and
+  leaves the other comments.
 - The lock pins it (`resolved_version`, `commit`): `sync` keeps the locked
   commit while it answers the manifest, and fetches only when the manifest
   asks for something else or the commit is missing. Moving within the range

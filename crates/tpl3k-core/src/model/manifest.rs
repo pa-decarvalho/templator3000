@@ -137,6 +137,9 @@ impl ManifestFile {
     /// Records an answer in `[layers.answers]` of the layer at `index`, the rest untouched.
     pub fn set_answer(&mut self, index: usize, key: &str, value: &toml::Value) {
         use toml_edit::Item;
+        if self.answer_question(index, key, value) {
+            return;
+        }
         let (layer, inline) = self.layer_mut(index);
         if layer.get("answers").is_none() {
             let empty = match inline {
@@ -153,6 +156,37 @@ impl ManifestFile {
         self.manifest.layers[index]
             .answers
             .insert(key.to_owned(), value.clone());
+    }
+
+    /// Writes an answer in place of its commented question; `false`: there is none.
+    fn answer_question(&mut self, index: usize, key: &str, value: &toml::Value) -> bool {
+        let text = self.doc.to_string();
+        let blocks = blocks(&text);
+        let name = toml_edit::Key::new(key);
+        let question = format!("# {name} =");
+        let Some(last) = blocks.iter().rposition(|b| b.1 == Some(index)) else {
+            return false;
+        };
+        let (start, end) = (
+            blocks[last].0,
+            blocks.get(last + 1).map_or(text.len(), |b| b.0),
+        );
+        let Some(line) = text[start..end]
+            .split_inclusive('\n')
+            .find(|l| l.starts_with(&question))
+        else {
+            return false;
+        };
+        let at = start + text[start..end].find(line).expect("a line of it");
+        let after = &text[at + line.len()..];
+        let Ok(edited) = Self::parse(&format!("{}{name} = {value}\n{after}", &text[..at])) else {
+            return false; // answered above too
+        };
+        let done = edited.manifest.layers[index].answers.get(key) == Some(value);
+        if done {
+            *self = edited;
+        }
+        done
     }
 
     /// Appends a layer, as `tpl3k add` does; a name already taken is an error.
@@ -178,7 +212,7 @@ impl ManifestFile {
             return Ok(());
         }
         // At the end of the text: what follows the last layer, comments too, stays with it.
-        self.append(&format!("[[layers]]\n{layer}"))?;
+        self.append(&format!("\n[[layers]]\n{layer}"))?;
         Ok(())
     }
 
@@ -189,10 +223,10 @@ impl ManifestFile {
         if spec.questions.is_empty() {
             return Ok(());
         }
-        let mut text = String::from(
+        let mut text = format!(
             "[layers.answers]\n\
-             # The template's questions. To answer one, remove the `#` before its name; the\n\
-             # others keep the value shown.\n",
+             {QUESTIONS} To answer one, remove the `#` before its name; the\n\
+             # others follow the template's default, shown as it is today.\n",
         );
         for (name, q) in &spec.questions {
             let choices: Vec<_> = q.choices.iter().map(ToString::to_string).collect();
@@ -203,8 +237,8 @@ impl ManifestFile {
             };
             let key = toml_edit::Key::new(name);
             let answer = match (self.manifest.vars.get(name), &q.default) {
-                (Some(var), _) => format!("{key} = {var}  # from [vars]"),
-                (None, Some(default)) => format!("{key} = {default}"),
+                (Some(var), _) => format!("{key} = {}  # from [vars]", one_line(var)),
+                (None, Some(default)) => format!("{key} = {}", one_line(default)),
                 (None, None) => {
                     let kind = format!("{:?}", q.kind).to_lowercase();
                     format!("{key} =  # required: {kind}")
@@ -213,7 +247,8 @@ impl ManifestFile {
             text.push('\n');
             for line in about.lines().chain(answer.lines()) {
                 text += if line.is_empty() { "#" } else { "# " };
-                text += line;
+                // TOML allows no control character in a comment.
+                text.extend(line.chars().map(|c| if c.is_control() { ' ' } else { c }));
                 text.push('\n');
             }
         }
@@ -223,34 +258,68 @@ impl ManifestFile {
     /// Adds `text` at the end of the document.
     fn append(&mut self, text: &str) -> Result<(), Error> {
         let before = self.doc.to_string();
-        let gap = match before.trim_end() {
-            "" => "",
-            _ if text.starts_with("[[") => "\n\n",
-            _ => "\n",
-        };
-        *self = Self::parse(&format!("{}{gap}{text}", before.trim_end()))?;
+        let before = before.trim_end();
+        let text = format!("{before}\n{text}");
+        *self = Self::parse(text.trim_start())?;
         Ok(())
     }
 
-    /// Removes the layer at `index`, its answers with it.
+    /// Removes the layer at `index`, its answers and its questions with it. The other comments
+    /// stay where they are.
     pub fn remove_layer(&mut self, index: usize) {
         use toml_edit::{Item, Value};
-        match &mut self.doc["layers"] {
-            Item::ArrayOfTables(layers) => {
-                layers.remove(index);
-            }
-            Item::Value(Value::Array(layers)) => {
-                layers.remove(index);
-            }
-            _ => unreachable!("parsed as a list of layers"),
+        if let Item::Value(Value::Array(layers)) = &mut self.doc["layers"] {
+            layers.remove(index);
+            self.manifest.layers.remove(index);
+            return;
         }
-        self.manifest.layers.remove(index);
+        let text = self.doc.to_string();
+        let blocks = blocks(&text);
+        let first = blocks.first().map_or(text.len(), |b| b.0);
+        let mut out = text[..first].to_owned();
+        for (i, (start, owner)) in blocks.iter().enumerate() {
+            let removed = |owner: &Option<usize>| *owner == Some(index);
+            if removed(owner) {
+                // The comment right above the header is about it.
+                out.truncate(tail(&out, |line| line.starts_with('#')));
+            }
+            let end = blocks.get(i + 1).map_or(text.len(), |b| b.0);
+            let block = &text[*start..end];
+            if !removed(owner) {
+                out += block;
+                continue;
+            }
+            // After its last key: its questions, then comments that may be about anything.
+            let after = tail(block, |line| line.is_empty() || line.starts_with('#'));
+            let mut rest = skip_blank(&block[after..]);
+            loop {
+                let lines = rest.split_inclusive('\n');
+                let paragraph: usize = lines
+                    .take_while(|l| !l.trim().is_empty())
+                    .map(str::len)
+                    .sum();
+                let (paragraph, next) = rest.split_at(paragraph);
+                // Without a blank line after it, it is about the next header.
+                let closed = !next.is_empty() || end == text.len();
+                let question =
+                    paragraph.starts_with(QUESTIONS) || paragraph.lines().any(is_question);
+                if !closed || !question {
+                    break;
+                }
+                rest = skip_blank(next);
+            }
+            out += rest;
+        }
+        *self = Self::parse(&out).expect("whole blocks were removed");
     }
 
     /// Sets a value of `[vars]`, the rest untouched.
     pub fn set_var(&mut self, key: &str, value: &toml::Value) {
+        if self.doc.get("vars").is_none() {
+            self.append("\n[vars]\n").expect("no vars yet");
+        }
         let edited: toml_edit::Value = value.to_string().parse().expect("a TOML value");
-        let vars = self.doc.entry("vars").or_insert(toml_edit::table());
+        let vars = &mut self.doc["vars"];
         vars.as_table_like_mut()
             .expect("[vars] is a table")
             .insert(key, toml_edit::value(edited));
@@ -273,6 +342,97 @@ impl ManifestFile {
             }
             _ => unreachable!("parsed as a list of layers"),
         }
+    }
+}
+
+/// How the comment above a layer's questions starts.
+const QUESTIONS: &str = "# The template's questions.";
+
+/// Whether a line is a commented answer: `# key = value`.
+fn is_question(line: &str) -> bool {
+    let key = line.strip_prefix("# ").and_then(|l| l.split_once(" ="));
+    key.is_some_and(|(key, _)| key.parse::<toml_edit::Key>().is_ok())
+}
+
+/// `text` from its first line that is not blank.
+fn skip_blank(text: &str) -> &str {
+    let lines = text.split_inclusive('\n');
+    let blank: usize = lines
+        .take_while(|l| l.trim().is_empty())
+        .map(str::len)
+        .sum();
+    &text[blank..]
+}
+
+/// Where the last lines of `text` that are all `wanted` start.
+fn tail(text: &str, wanted: impl Fn(&str) -> bool) -> usize {
+    let lines = text.split_inclusive('\n').rev();
+    let tail: usize = lines.take_while(|l| wanted(l.trim())).map(str::len).sum();
+    text.len() - tail
+}
+
+/// Each `[table]` of the document in order: where its header starts, and its layer's index.
+/// In `toml_edit`, the comments that end a table belong to the next one: an edit that must
+/// keep them in place works on the text.
+fn blocks(text: &str) -> Vec<(usize, Option<usize>)> {
+    use toml_edit::{Item, Table};
+    fn visit(
+        table: &Table,
+        layer: Option<usize>,
+        top: bool,
+        out: &mut Vec<(usize, Option<usize>)>,
+    ) {
+        for (key, item) in table {
+            let tables: Vec<&Table> = match item {
+                Item::Table(t) => vec![t],
+                Item::ArrayOfTables(a) => a.iter().collect(),
+                _ => continue,
+            };
+            for (i, t) in tables.into_iter().enumerate() {
+                let layer = if top && key == "layers" {
+                    Some(i)
+                } else {
+                    layer
+                };
+                if let (false, false, Some(span)) = (t.is_implicit(), t.is_dotted(), t.span()) {
+                    out.push((span.start, layer));
+                }
+                visit(t, layer, false, out);
+            }
+        }
+    }
+    let doc = toml_edit::Document::parse(text).expect("parsed before");
+    let mut out = Vec::new();
+    visit(doc.as_table(), None, true, &mut out);
+    out.sort_unstable();
+    out
+}
+
+/// A value on one line, so that one `#` comments it out.
+fn one_line(value: &toml::Value) -> String {
+    match value {
+        toml::Value::String(s) if s.contains('\n') => {
+            let mut out = String::from("\"");
+            for c in s.chars() {
+                match c {
+                    '\n' => out += "\\n",
+                    '"' | '\\' => out.extend(['\\', c]),
+                    c if c.is_control() => out += &format!("\\u{:04X}", u32::from(c)),
+                    c => out.push(c),
+                }
+            }
+            out + "\""
+        }
+        toml::Value::Array(items) => {
+            let items: Vec<_> = items.iter().map(one_line).collect();
+            format!("[{}]", items.join(", "))
+        }
+        toml::Value::Table(t) if !t.is_empty() => {
+            let pair = |(k, v)| format!("{} = {}", toml_edit::Key::new(k), one_line(v));
+            let pairs: Vec<_> = t.iter().map(pair).collect();
+            format!("{{ {} }}", pairs.join(", "))
+        }
+        other => other.to_string(),
     }
 }
 
@@ -416,7 +576,7 @@ type = "string"
 default = "me"
 [questions.note]
 type = "string"
-help = "One\n\ntwo"
+help = "One\n\ntw\ro"
 default = "a\n\nb\n"
 [questions."a b"]
 type = "table"
@@ -436,7 +596,7 @@ default = { x = 1 }
         assert!(
             text.contains(
                 "\n# CI platform (\"github\", \"none\")\n# ci =  # required: choice\n\n\
-                 # owner = \"us\"  # from [vars]\n\n# One\n#\n# two\n"
+                 # owner = \"us\"  # from [vars]\n\n# One\n#\n# tw o\n"
             ),
             "{text}"
         );
@@ -447,8 +607,8 @@ default = { x = 1 }
         let start = text.find("# ci =").unwrap();
         let answered: String = text[start..]
             .lines()
-            .filter(|l| !["# One", "# two"].contains(l))
-            .map(|l| l.strip_prefix("# ").or(l.strip_prefix('#')).unwrap_or(l))
+            .filter(|l| !["# One", "#", "# tw o"].contains(l))
+            .map(|l| l.strip_prefix("# ").unwrap_or(l))
             .map(|l| l.replace("ci = ", "ci = \"none\"") + "\n")
             .collect();
         let m = ManifestFile::parse(&(text[..start].to_owned() + &answered)).unwrap();
@@ -456,6 +616,52 @@ default = { x = 1 }
         assert_eq!(answers["ci"].as_str(), Some("none"));
         assert_eq!(answers["note"].as_str(), Some("a\n\nb\n"));
         assert_eq!(answers["a b"]["x"].as_integer(), Some(1));
+
+        // Answered by `set` or a prompt: in place of the comment.
+        let mut m = ManifestFile::parse(&text).unwrap();
+        let value = toml::Value::from("none");
+        m.set_answer(1, "ci", &value);
+        let expected = text.replace("# ci =  # required: choice", "ci = \"none\"");
+        assert_eq!(m.to_string(), expected);
+        m.set_answer(1, "other", &value);
+        assert_eq!(m.manifest().layers[1].answers.len(), 2);
+
+        // `[vars]` is not created between a layer and its comments.
+        let alone = text.split_once("[[layers]]").unwrap().1;
+        let alone = format!("[[layers]]{alone}");
+        let mut m = ManifestFile::parse(&alone).unwrap();
+        m.set_var("x", &toml::Value::from(1));
+        assert_eq!(m.to_string(), format!("{alone}\n[vars]\nx = 1\n"));
+
+        // Removing a layer takes its questions, and nothing of the others.
+        for set in [false, true] {
+            let mut m = ManifestFile::parse(&text).unwrap();
+            if set {
+                m.set_answer(1, "owner", &value);
+            }
+            m.remove_layer(1);
+            let rest = format!("{before}\n[[layers]]\nsrc = \"c\"\n");
+            assert_eq!(m.to_string(), rest);
+        }
+        let mut m = ManifestFile::parse(&text).unwrap();
+        m.remove_layer(2);
+        assert_eq!(m.to_string().trim_end(), text[..text.len() - 22].trim_end());
+        m.remove_layer(1);
+        assert_eq!(m.to_string().trim_end(), before.trim_end());
+        let mut m = ManifestFile::parse(
+            "# top\n\n# about a\n[[layers]]\nsrc = \"a\"\n# mine\n\n# about b\n[[layers]]\nsrc = \"b\"\n",
+        )
+        .unwrap();
+        m.remove_layer(0);
+        let kept = "# top\n\n# mine\n\n# about b\n[[layers]]\nsrc = \"b\"\n";
+        assert_eq!(m.to_string(), kept);
+
+        // The same with Windows' line endings.
+        let mut m = ManifestFile::parse(&text.replace('\n', "\r\n")).unwrap();
+        m.set_answer(1, "ci", &value);
+        m.remove_layer(1);
+        let rest = format!("{before}\n[[layers]]\nsrc = \"c\"\n");
+        assert_eq!(m.to_string().replace("\r\n", "\n"), rest);
 
         // Inline layers have no place for comments.
         let mut m = ManifestFile::parse("layers = [{ src = \"a\" }]\n").unwrap();

@@ -130,13 +130,14 @@ fn run(cli: Cli) -> Result<u8> {
             std::fs::create_dir_all(&cli.project).into_diagnostic()?;
             let src = src.map(|s| relative_to_root(&cli.project, s));
             let mut new = ManifestFile::new(src.as_deref());
-            if no_sync && src.is_some() {
-                add_questions(&mut new, &cli.project, git)?;
-            }
+            // `init` refuses an existing manifest: nothing to fetch then.
+            let next = if no_sync && src.is_some() && !manifest.exists() {
+                add_questions(&mut new, &cli.project, git)?
+            } else {
+                ""
+            };
             init(manifest, &new)?;
-            if no_sync && src.is_some() {
-                println!("Answer its questions there, then run `tpl3k sync`");
-            }
+            print!("{next}");
             if no_sync || src.is_none() {
                 return Ok(0);
             }
@@ -195,10 +196,9 @@ fn run(cli: Cli) -> Result<u8> {
             if no_sync {
                 let mut edited = read_manifest(manifest)?;
                 edited.add_layer(&src, name.as_deref(), version.as_deref())?;
-                add_questions(&mut edited, &cli.project, git)?;
+                let next = add_questions(&mut edited, &cli.project, git)?;
                 sync::write_atomic(manifest, edited.to_string().as_bytes(), false)?;
-                println!("Edited {}", manifest.display());
-                println!("Answer its questions there, then run `tpl3k sync`");
+                print!("Edited {}\n{next}", manifest.display());
                 return Ok(0);
             }
             let mut added = String::new();
@@ -346,7 +346,8 @@ fn pin_major(manifest_path: &Path, name: &str) -> Result<()> {
 }
 
 /// `--no-sync`: the questions of the last layer's template, and the version `init` pins.
-fn add_questions(manifest: &mut ManifestFile, root: &Path, git: git::Git) -> Result<()> {
+/// Returns what to tell the user to do next.
+fn add_questions(manifest: &mut ManifestFile, root: &Path, git: git::Git) -> Result<&'static str> {
     let index = manifest.manifest().layers.len() - 1;
     let layer = &manifest.manifest().layers[index];
     let spec = if git::is_git(&layer.src) {
@@ -363,7 +364,11 @@ fn add_questions(manifest: &mut ManifestFile, root: &Path, git: git::Git) -> Res
     manifest
         .add_questions(&spec)
         .into_diagnostic()
-        .wrap_err("--no-sync needs the layers written as [[layers]]")
+        .wrap_err("--no-sync needs the layers written as [[layers]]")?;
+    Ok(match spec.questions.is_empty() {
+        true => "Then run `tpl3k sync`\n",
+        false => "Answer the template's questions there, then run `tpl3k sync`\n",
+    })
 }
 
 fn init(path: &Path, manifest: &ManifestFile) -> Result<()> {

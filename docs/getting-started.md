@@ -49,7 +49,8 @@ The manifest then holds the template's questions, as comments:
 
 Remove the `#` before a name to answer it, then run `tpl3k sync`. A line left
 as a comment follows the template, even when its default changes later. A
-question without a default says `required`: `sync` asks it when it is left so. `tpl3k add --no-sync` does the same
+question without a default says `required`: `sync` asks it when it is left so (but a `table` is
+never asked: answer it there). `tpl3k add --no-sync` does the same
 for one more template.
 
 ## Edit it
