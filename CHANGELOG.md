@@ -1,3 +1,21 @@
+# [0.10.0](https://github.com/pa-decarvalho/tpl3k/compare/0.9.0...0.10.0) - 2026-12-16
+
+### 🚀 Features
+
+- a template can split its template.toml into several files (#130) [_(ac7da29b)_](https://github.com/pa-decarvalho/tpl3k/commit/ac7da29bf7b7e7f8f2d6805cc8ebd3b104bf1c83)
+
+- a template can refuse answers that do not go together (#128) [_(ac5d89eb)_](https://github.com/pa-decarvalho/tpl3k/commit/ac5d89eb508df4a735f1ba2a7327e9c40a582ce8)
+
+- init and add write the questions without a sync (#127) [_(382d9ce6)_](https://github.com/pa-decarvalho/tpl3k/commit/382d9ce68d7332a3efb6be51ba212fddf721c71e)
+
+- globs in a template's file rules (#126) [_(e72ebb1f)_](https://github.com/pa-decarvalho/tpl3k/commit/e72ebb1f48488430efdc069f014fc0e3395630f0)
+
+- a create-only file no longer generated is deleted or reported (#125) [_(30f861e1)_](https://github.com/pa-decarvalho/tpl3k/commit/30f861e14ff7b86d2d45f890f74e02cbff8c2141)
+
+- the tojson filter in templates (#118) [_(1f3d3b1f)_](https://github.com/pa-decarvalho/tpl3k/commit/1f3d3b1fd6c8e5299dcc8615bd9eeea1cba412e3)
+
+- shell completions (#115) [_(1aa260c4)_](https://github.com/pa-decarvalho/tpl3k/commit/1aa260c4879d63d9ecd6e9f4c8a304115051c7de)
+
 # [0.9.0](https://github.com/pa-decarvalho/tpl3k/compare/0.8.0...0.9.0) - 2026-12-15
 
 ### 🚀 Features
