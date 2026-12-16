@@ -47,6 +47,9 @@ tpl3k completions fish | source
 
 # PowerShell: $PROFILE
 tpl3k completions powershell | Out-String | Invoke-Expression
+
+# Elvish: ~/.config/elvish/rc.elv
+eval (tpl3k completions elvish | slurp)
 ```
 
 ## Exit codes
