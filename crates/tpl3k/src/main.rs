@@ -4,10 +4,11 @@ mod sync;
 mod template;
 mod upgrade;
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{ColorChoice, Parser, Subcommand, ValueEnum};
+use clap::{ColorChoice, CommandFactory, Parser, Subcommand, ValueEnum};
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
 use tpl3k_core::model::ManifestFile;
 use tpl3k_core::{render, resolve};
@@ -25,6 +26,7 @@ struct Cli {
     /// Show what tpl3k does
     #[arg(long, short, global = true)]
     verbose: bool,
+    /// When to color the output
     #[arg(long, global = true, default_value = "auto")]
     color: ColorChoice,
     /// Output format of status, outdated and check
@@ -95,6 +97,8 @@ enum Command {
     Check,
     /// Render a local template, without manifest or lock; never overwrites a file
     Render { src: PathBuf, dest: PathBuf },
+    /// Print the script that completes tpl3k's commands in a shell
+    Completions { shell: clap_complete::Shell },
 }
 
 /// Exit codes: 0 success, 1 error, 2 conflicts to fix, 3 drift found by `check`.
@@ -136,6 +140,12 @@ fn run(cli: Cli) -> Result<u8> {
             Ok(conflicts(written))
         }
         Command::Render { src, dest } => render(&src, &dest).map(|()| 0),
+        Command::Completions { shell } => {
+            let mut script = Vec::new();
+            clap_complete::generate(shell, &mut Cli::command(), "tpl3k", &mut script);
+            std::io::stdout().write_all(&script).into_diagnostic()?;
+            Ok(0)
+        }
         Command::Sync {
             dry_run,
             no_input,

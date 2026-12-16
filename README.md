@@ -42,6 +42,8 @@ A template to look at or to start from: [tpl3k-template-example](https://github.
 | Python ([uv](https://docs.astral.sh/uv/), pipx, pip) | `uvx tpl3k`, or `pipx install tpl3k` |
 | A binary | download it from the [releases](https://github.com/pa-decarvalho/tpl3k/releases) (Linux, macOS, Windows) |
 
+Tab can complete the commands: see [Shell completion](https://pa-decarvalho.github.io/tpl3k/commands/#shell-completion).
+
 ## Quick start
 
 Generate a project from a template on GitHub; `tpl3k` asks the template's
@@ -97,6 +99,7 @@ conflict is open.
 | `upgrade [<name>]` | Raise the version within the manifest's range (`--latest`: past it), then sync |
 | `check` | Fail (exit 3) on drift or an open conflict, for CI |
 | `render <src> <dest>` | Render a local template once, no manifest or lock; never overwrites a file |
+| `completions <shell>` | Print the completion script of a shell |
 
 `--format json` for `status`, `outdated` and `check`; `--offline` never
 fetches. Exit codes: `0` success, `1` error, `2` conflicts written, `3` drift
