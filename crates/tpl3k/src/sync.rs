@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use miette::{IntoDiagnostic, Result, WrapErr, bail};
 use tpl3k_core::model::{Lock, LockLayer, ManifestFile, Tree};
 use tpl3k_core::plan::{self, Action, Inputs, Plan, Target};
-use tpl3k_core::{render, resolve};
+use tpl3k_core::{Error, render, resolve};
 
 use crate::git::{Git, is_git};
 use crate::template;
@@ -152,19 +152,32 @@ pub fn prepare(
             (None, None, template::read(&root.join(&layer.src))?)
         };
         let mut asked = Vec::new();
-        let ask = |name: &str, q: &_| {
-            let value = if no_input {
-                None
-            } else {
-                template::ask(name, q)
+        let answers = loop {
+            let ask = |name: &str, q: &_| {
+                let value = if no_input {
+                    None
+                } else {
+                    template::ask(name, q)
+                };
+                if let Some(v) = &value {
+                    asked.push((name.to_owned(), v.clone()));
+                }
+                value
             };
-            if let Some(v) = &value {
-                asked.push((name.to_owned(), v.clone()));
+            let answers =
+                resolve::resolve_answers(&spec, &layer.answers, &manifest.manifest().vars, ask)?;
+            match render::check_answers(&spec, &answers, &exported) {
+                // What was typed is not lost with the command: asked again.
+                Err(e @ Error::RefusedAnswers { .. }) if !asked.is_empty() => {
+                    eprintln!("{:?}", miette::Report::from(e));
+                    asked.clear();
+                }
+                checked => {
+                    checked?;
+                    break answers;
+                }
             }
-            value
         };
-        let answers =
-            resolve::resolve_answers(&spec, &layer.answers, &manifest.manifest().vars, ask)?;
         let (tree, exports) = render::render(&spec, &files, &answers, &exported)?;
         // `sync --layer`: a layer not synced keeps its locked exports, so the later layers
         // are rendered with what the lock says.

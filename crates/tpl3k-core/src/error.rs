@@ -56,6 +56,19 @@ pub enum Error {
     #[diagnostic(code(tpl3k::answer::invalid))]
     InvalidAnswer { name: String, reason: String },
 
+    #[error("the template {template:?} refuses these answers:{}", .reasons.iter().map(|r| format!("\n- {r}")).collect::<String>())]
+    #[diagnostic(
+        code(tpl3k::answer::refused),
+        help(
+            "change them in .tpl3k/project.toml, then run the command again (`tpl3k sync` after \
+             `init` or `set`)"
+        )
+    )]
+    RefusedAnswers {
+        template: String,
+        reasons: Vec<String>,
+    },
+
     #[error("cannot render {at}")]
     #[diagnostic(code(tpl3k::render))]
     Render {

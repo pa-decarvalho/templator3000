@@ -73,6 +73,7 @@ From then on, only what changes in the template is merged into your file.
 | Copier | tpl3k |
 | --- | --- |
 | `copier.yml`, the questions | `.tpl3k/template.toml`, `[questions]` |
+| a `validator` that reads other answers | `[[checks]]` |
 | `_subdirectory` | `template/`, or `folder` under `[template]` |
 | `.jinja` files | `.j2` files |
 | `_skip_if_exists` | `strategy = "create-only"`, under `[files."<glob>"]` |

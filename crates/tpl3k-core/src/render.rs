@@ -10,6 +10,50 @@ use minijinja::{Environment, ErrorKind, UndefinedBehavior};
 use crate::Error;
 use crate::model::{FileEntry, TemplateSpec, Tree};
 
+/// The answers, the earlier layers' exports and the computed values.
+fn context(
+    env: &Environment,
+    spec: &TemplateSpec,
+    answers: &toml::Table,
+    layers: &toml::Table,
+) -> Result<toml::Table, Error> {
+    let mut ctx = answers.clone();
+    ctx.insert("layers".to_owned(), layers.clone().into());
+    for (name, expr) in &spec.computed {
+        let value = eval(env, expr, &ctx, &format!("computed.{name}"))?;
+        ctx.insert(name.clone(), value);
+    }
+    Ok(ctx)
+}
+
+/// Refuses the answers that the template's `[[checks]]` do, with all their errors. Apart from
+/// `render`: a base rendered again from the lock is not checked.
+pub fn check_answers(
+    spec: &TemplateSpec,
+    answers: &toml::Table,
+    layers: &toml::Table,
+) -> Result<(), Error> {
+    let env = env();
+    let ctx = context(&env, spec, answers, layers)?;
+    let mut reasons = Vec::new();
+    for (i, check) in spec.checks.iter().enumerate() {
+        let at = format!("checks[{i}]");
+        if is_true(eval(&env, &check.when, &ctx, &at)?, &at)? {
+            // A mistake in the text must not hide the refusal: shown as written.
+            let error = render_str(&env, &check.error, &ctx, &at);
+            let error = error.unwrap_or_else(|_| check.error.clone());
+            reasons.push(error.trim().to_owned());
+        }
+    }
+    if reasons.is_empty() {
+        return Ok(());
+    }
+    Err(Error::RefusedAnswers {
+        template: spec.template.name.clone(),
+        reasons,
+    })
+}
+
 /// Renders `files` (keyed by source path in `template/`) with the resolved `answers`, and the
 /// template's exports. `layers`: the earlier layers' exports, by layer name.
 /// Only `.j2` files go through the engine, which drops the suffix; the others are copied as
@@ -22,12 +66,7 @@ pub fn render(
     layers: &toml::Table,
 ) -> Result<(Tree, toml::Table), Error> {
     let env = env();
-    let mut ctx = answers.clone();
-    ctx.insert("layers".to_owned(), layers.clone().into());
-    for (name, expr) in &spec.computed {
-        let value = eval(&env, expr, &ctx, &format!("computed.{name}"))?;
-        ctx.insert(name.clone(), value);
-    }
+    let ctx = context(&env, spec, answers, layers)?;
     let mut exports = toml::Table::new();
     for (name, expr) in &spec.exports {
         let value = eval(&env, expr, &ctx, &format!("exports.{name}"))?;
@@ -539,6 +578,52 @@ when = "{{ click }}"
         v.iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn checks_refuse_answers_together() {
+        let check = |checks: &str, answers: &str| {
+            let spec = format!(
+                "[template]\nname = \"t\"\n[computed]\non_github = \"{{{{ ci == 'github' }}}}\"\n{checks}"
+            );
+            let spec = TemplateSpec::parse(&spec).unwrap();
+            let layers = toml::from_str("a = { x = 1 }").unwrap();
+            check_answers(&spec, &toml::from_str(answers).unwrap(), &layers)
+        };
+        let checks = r#"
+[[checks]]
+when = "{{ 'zizmor' in tools and not on_github }}"
+error = "zizmor needs GitHub, not {{ ci }}"
+[[checks]]
+when = "{{ tools | unique | list | length != tools | length }}"
+error = "a tool is there twice"
+"#;
+        assert!(check(checks, "ci = \"github\"\ntools = [\"zizmor\"]").is_ok());
+        assert!(check(checks, "ci = \"gitlab\"\ntools = [\"ruff\"]").is_ok());
+        // All the reasons at once.
+        let err = check(checks, "ci = \"gitlab\"\ntools = [\"zizmor\", \"zizmor\"]").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "the template \"t\" refuses these answers:\n\
+             - zizmor needs GitHub, not gitlab\n- a tool is there twice"
+        );
+        // A mistake in the error's text, and an earlier layer's export.
+        let text = "[[checks]]\nwhen = \"{{ layers.a.x == 1 }}\"\nerror = \" not {{ c }}\\n\"\n";
+        let err = check(text, "ci = \"x\"").unwrap_err();
+        assert!(err.to_string().ends_with(":\n- not {{ c }}"), "{err}");
+        // A base rendered again from the lock is not checked.
+        let spec = TemplateSpec::parse(&format!("[template]\nname = \"t\"\n{text}")).unwrap();
+        assert!(render(&spec, &tree(&[("a", "")]), &toml::Table::new()).is_ok());
+        assert!(
+            TemplateSpec::parse(
+                "[template]\nname = \"t\"\n[[checks]]\nwhen = \"true\"\nerror = \" \"\n"
+            )
+            .is_err()
+        );
+        // Not a condition.
+        let text = "[[checks]]\nwhen = \"{{ ci }}\"\nerror = \"no\"\n";
+        let err = check(text, "ci = \"x\"").unwrap_err();
+        assert!(matches!(err, Error::InvalidTemplate(_)), "{err}");
     }
 
     #[test]

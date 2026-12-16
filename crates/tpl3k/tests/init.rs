@@ -69,3 +69,32 @@ fn no_sync_writes_the_questions_only() {
         ("me\n".into(), "b\n".into())
     );
 }
+
+#[test]
+fn refused_answers_write_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "t/.tpl3k/template.toml",
+        "[template]\nname = \"t\"\n\
+         [questions.ci]\ntype = \"string\"\ndefault = \"github\"\n\
+         [[checks]]\nwhen = \"{{ ci == 'no' }}\"\nerror = \"not {{ ci }}\"\n",
+    );
+    write("t/template/a.txt.j2", "{{ ci }}\n");
+    let run = |args: &[&str], code: i32| {
+        let mut cmd = Command::cargo_bin("tpl3k").unwrap();
+        cmd.current_dir(dir.path()).args(["--project", "p"]);
+        let out = cmd.args(args).assert().code(code);
+        String::from_utf8(out.get_output().stderr.clone()).unwrap()
+    };
+    run(&["init", "t"], 0);
+    let read = |f: &str| std::fs::read_to_string(dir.path().join("p").join(f)).unwrap();
+    let before = (read("a.txt"), read(".tpl3k/project.toml"));
+    let err = run(&["set", "t.ci=no"], 1);
+    assert!(err.contains("- not no"), "{err}");
+    assert_eq!((read("a.txt"), read(".tpl3k/project.toml")), before);
+}
