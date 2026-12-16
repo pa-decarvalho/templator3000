@@ -272,7 +272,7 @@ default = ["a"]
         let unknown = "[template]\nname = \"t\"\n[migrations]\nx = \"1\"\n";
         assert!(matches!(
             TemplateSpec::parse(unknown),
-            Err(Error::TemplateSpec(_))
+            Err(Error::TemplateSpec { .. })
         ));
     }
 

@@ -24,14 +24,21 @@ pub enum Error {
 
     #[error("invalid .tpl3k/template.toml")]
     #[diagnostic(code(tpl3k::template::invalid))]
-    TemplateSpec(#[source] toml::de::Error),
+    TemplateSpec {
+        #[source]
+        source: toml::de::Error,
+        #[help]
+        help: Option<&'static str>,
+    },
 
     #[error("invalid {path}")]
     #[diagnostic(code(tpl3k::template::invalid))]
     TemplatePart {
         path: String,
         #[source]
-        source: toml::de::Error,
+        source: Box<toml::de::Error>,
+        #[help]
+        help: Option<&'static str>,
     },
 
     #[error("invalid template: {0}")]

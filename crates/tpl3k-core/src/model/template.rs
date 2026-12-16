@@ -239,19 +239,24 @@ impl TemplateSpec {
 
     /// `template.toml` completed by the files of `PARTS`, by path: in alphabetical order.
     pub fn parse_with(text: &str, parts: BTreeMap<String, String>) -> Result<Self, Error> {
-        let mut spec: Self = toml::from_str(text).map_err(Error::TemplateSpec)?;
-        if let Some(min) = &spec.template.min_tool_version {
+        // Alone and first: a newer template may hold what this tpl3k does not know.
+        let raw: toml::Table = toml::from_str(text).unwrap_or_default();
+        let min = raw.get("template").and_then(|t| t.get("min_tool_version"));
+        if let Some(min) = min.and_then(toml::Value::as_str) {
             let req = semver::VersionReq::parse(&format!(">={min}"))
                 .map_err(|e| Error::InvalidTemplate(format!("min_tool_version {min:?}: {e}")))?;
             let current = semver::Version::parse(env!("CARGO_PKG_VERSION")).expect("crate version");
             if !req.matches(&current) {
                 return Err(Error::ToolVersion {
-                    required: min.clone(),
+                    required: min.to_owned(),
                     current: current.to_string(),
                 });
             }
         }
-        // After the version: an older tpl3k may not know what a part holds.
+        let mut spec: Self = toml::from_str(text).map_err(|source| Error::TemplateSpec {
+            help: unknown_help(&source),
+            source,
+        })?;
         let from = spec.add_parts(parts)?;
         let file = |table: &str, key: &str| {
             let id = (table.to_owned(), key.to_owned());
@@ -346,7 +351,8 @@ impl TemplateSpec {
         for (path, text) in parts {
             let mut part: Part = toml::from_str(&text).map_err(|source| Error::TemplatePart {
                 path: path.clone(),
-                source,
+                help: unknown_help(&source),
+                source: Box::new(source),
             })?;
             let from = &mut from;
             add(
@@ -366,9 +372,43 @@ impl TemplateSpec {
     }
 }
 
+/// A name this tpl3k does not know: it cannot tell a typo from a newer feature.
+fn unknown_help(error: &toml::de::Error) -> Option<&'static str> {
+    error.message().starts_with("unknown ").then_some(concat!(
+        "a typo, or the template needs a newer tpl3k: this is ",
+        env!("CARGO_PKG_VERSION")
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn version_is_checked_before_the_rest() {
+        let newer = "[template]\nname = \"t\"\nmin_tool_version = \"99.0\"\nnew = 1\n[future]\n";
+        assert!(matches!(
+            TemplateSpec::parse(newer),
+            Err(Error::ToolVersion { .. })
+        ));
+    }
+
+    #[test]
+    fn an_unknown_name_may_be_a_newer_feature() {
+        let help = |text: &str, part: &str| {
+            let parts = [(format!("{PARTS}/a.toml"), part.to_owned())];
+            let text = format!("[template]\nname = \"t\"\n{text}");
+            match TemplateSpec::parse_with(&text, parts.into()) {
+                Err(Error::TemplateSpec { help, .. } | Error::TemplatePart { help, .. }) => help,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert!(help("[future]\n", "").unwrap().contains("newer tpl3k"));
+        assert!(help("[questions.x]\ntype = \"future\"\n", "").is_some());
+        assert!(help("", "[future]\n").is_some());
+        assert!(help("[questions.x]\ntype = 1\n", "").is_none());
+        assert!(help("not toml", "").is_none());
+    }
 
     #[test]
     fn parts_complete_the_template() {
