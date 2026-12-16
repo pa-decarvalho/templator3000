@@ -421,3 +421,35 @@ fn folder() {
     assert_eq!(read(project, "a"), "1\n");
     tpl3k(project, &["render", "../tpl", "out"], 1);
 }
+
+#[test]
+fn a_template_in_several_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("tpl");
+    let write = |path: &str, text: &str| {
+        let path = repo.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write(".tpl3k/template.toml", "[template]\nname = \"t\"\n");
+    write(
+        ".tpl3k/template.d/helm.toml",
+        "[questions.chart]\ntype = \"string\"\ndefault = \"web\"\n\
+         [files.\"chart.txt\"]\nstrategy = \"create-only\"\n",
+    );
+    write(".tpl3k/template.d/README.md", "not TOML");
+    write(".tpl3k/template.d/old/x.toml", "not TOML");
+    write("template/chart.txt.j2", "{{ chart }}\n");
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "one"]);
+
+    // The same from Git and from the folder.
+    let path = repo.to_string_lossy().replace('\\', "/");
+    for (name, src) in [("a", format!("git+{path}")), ("b", path)] {
+        tpl3k(dir.path(), &["init", &src, "--project", name], 0);
+        let project = dir.path().join(name);
+        assert_eq!(read(&project, "chart.txt"), "web\n");
+        assert!(read(&project, ".tpl3k/project.lock").contains("create-only"));
+    }
+}

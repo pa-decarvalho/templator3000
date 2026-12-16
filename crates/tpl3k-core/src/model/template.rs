@@ -40,6 +40,32 @@ pub struct TemplateSpec {
     exact: OnceLock<BTreeSet<String>>,
 }
 
+/// A file of `.tpl3k/template.d/`: the same tables, without `[template]`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Part {
+    #[serde(default)]
+    questions: IndexMap<String, Question>,
+    #[serde(default)]
+    computed: IndexMap<String, String>,
+    #[serde(default)]
+    checks: Vec<Check>,
+    #[serde(default)]
+    exports: IndexMap<String, String>,
+    #[serde(default)]
+    files: IndexMap<String, TemplateFileRule>,
+}
+
+/// A template's manifest, and the folder of the files that complete it.
+pub const TEMPLATE: &str = ".tpl3k/template.toml";
+pub const PARTS: &str = ".tpl3k/template.d/";
+
+/// Whether the template's manifest reads `path`: a `.toml` file directly in `PARTS`.
+pub fn is_part(path: &str) -> bool {
+    let name = path.strip_prefix(PARTS);
+    name.is_some_and(|n| n.ends_with(".toml") && !n.contains('/'))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TemplateInfo {
@@ -86,6 +112,9 @@ pub struct Check {
     pub when: String,
     /// Rendered: what to tell the user.
     pub error: String,
+    /// Where it is written, for the messages.
+    #[serde(skip)]
+    pub at: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -205,12 +234,12 @@ impl TemplateSpec {
     }
 
     pub fn parse(text: &str) -> Result<Self, Error> {
+        Self::parse_with(text, BTreeMap::new())
+    }
+
+    /// `template.toml` completed by the files of `PARTS`, by path: in alphabetical order.
+    pub fn parse_with(text: &str, parts: BTreeMap<String, String>) -> Result<Self, Error> {
         let mut spec: Self = toml::from_str(text).map_err(Error::TemplateSpec)?;
-        // A source path may not be a valid glob, as `[id`: `check_files` tells.
-        let globs = spec.files.keys().filter(|k| !is_template(k));
-        spec.globs = globs
-            .filter_map(|k| Some((k.clone(), Glob::new(k).ok()?.compile_matcher())))
-            .collect();
         if let Some(min) = &spec.template.min_tool_version {
             let req = semver::VersionReq::parse(&format!(">={min}"))
                 .map_err(|e| Error::InvalidTemplate(format!("min_tool_version {min:?}: {e}")))?;
@@ -222,6 +251,13 @@ impl TemplateSpec {
                 });
             }
         }
+        // After the version: an older tpl3k may not know what a part holds.
+        spec.add_parts(parts)?;
+        // A source path may not be a valid glob, as `[id`: `check_files` tells.
+        let globs = spec.files.keys().filter(|k| !is_template(k));
+        spec.globs = globs
+            .filter_map(|k| Some((k.clone(), Glob::new(k).ok()?.compile_matcher())))
+            .collect();
         let folder = &spec.template.folder;
         crate::render::check_path(folder).map_err(|_| {
             Error::InvalidTemplate(format!(
@@ -246,10 +282,9 @@ impl TemplateSpec {
                 })?;
             }
         }
-        if spec.checks.iter().any(|c| c.error.trim().is_empty()) {
-            return Err(Error::InvalidTemplate(
-                "a check has an empty `error`".to_owned(),
-            ));
+        if let Some(check) = spec.checks.iter().find(|c| c.error.trim().is_empty()) {
+            let at = &check.at;
+            return Err(Error::InvalidTemplate(format!("{at} has an empty `error`")));
         }
         if spec.questions.contains_key("layers") || spec.computed.contains_key("layers") {
             return Err(Error::InvalidTemplate(
@@ -267,11 +302,119 @@ impl TemplateSpec {
         }
         Ok(spec)
     }
+
+    fn add_parts(&mut self, parts: BTreeMap<String, String>) -> Result<(), Error> {
+        /// Moves the entries of a part's table, each declared in one file only.
+        fn add<T>(
+            table: &str,
+            all: &mut IndexMap<String, T>,
+            new: IndexMap<String, T>,
+            path: &str,
+            from: &mut BTreeMap<(String, String), String>,
+        ) -> Result<(), Error> {
+            for (key, value) in new {
+                let id = (table.to_owned(), key);
+                if all.contains_key(&id.1) {
+                    let first = from.get(&id).map_or(TEMPLATE, String::as_str);
+                    let key = toml_edit::Key::new(&id.1);
+                    return Err(Error::InvalidTemplate(format!(
+                        "[{table}] {key} is in both {first} and {path}"
+                    )));
+                }
+                all.insert(id.1.clone(), value);
+                from.insert(id, path.to_owned());
+            }
+            Ok(())
+        }
+        let name_checks = |checks: &mut Vec<Check>, path: &str| {
+            for (i, check) in checks.iter_mut().enumerate() {
+                check.at = format!("checks[{i}] of {path}");
+            }
+        };
+        name_checks(&mut self.checks, TEMPLATE);
+        let mut from = BTreeMap::new();
+        for (path, text) in parts {
+            let mut part: Part = toml::from_str(&text).map_err(|source| Error::TemplatePart {
+                path: path.clone(),
+                source,
+            })?;
+            let from = &mut from;
+            add(
+                "questions",
+                &mut self.questions,
+                part.questions,
+                &path,
+                from,
+            )?;
+            add("computed", &mut self.computed, part.computed, &path, from)?;
+            add("exports", &mut self.exports, part.exports, &path, from)?;
+            add("files", &mut self.files, part.files, &path, from)?;
+            name_checks(&mut part.checks, &path);
+            self.checks.append(&mut part.checks);
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parts_complete_the_template() {
+        let parse = |parts: &[(&str, &str)]| {
+            let main = "[template]\nname = \"t\"\n[questions.ci]\ntype = \"string\"\n\
+                        [computed]\nz = \"1\"\n[files.\"*\"]\nstrategy = \"merge\"\n\
+                        [[checks]]\nwhen = \"a\"\nerror = \"a\"\n";
+            let parts = parts
+                .iter()
+                .map(|(p, t)| (format!("{PARTS}{p}"), t.to_string()));
+            TemplateSpec::parse_with(main, parts.collect())
+        };
+        let part = |q: &str| {
+            format!(
+                "[questions.{q}]\ntype = \"string\"\n[computed]\nc{q} = \"1\"\n[exports]\ne{q} = \"1\"\n\
+                 [files.{q}]\nstrategy = \"overwrite\"\n[[checks]]\nwhen = \"a\"\nerror = \"{q}\"\n"
+            )
+        };
+        // In alphabetical order, after template.toml.
+        let spec = parse(&[("b.toml", &part("a")), ("a.toml", &part("b"))]).unwrap();
+        assert!(spec.questions.keys().eq(["ci", "b", "a"]));
+        assert!(spec.computed.keys().eq(["z", "cb", "ca"]));
+        assert!(spec.exports.keys().eq(["eb", "ea"]));
+        assert!(spec.files.keys().eq(["*", "b", "a"]));
+        assert_eq!(
+            spec.rule("a", "a", |r| r.strategy),
+            Some(Strategy::Overwrite)
+        );
+        let at: Vec<_> = spec.checks.iter().map(|c| c.at.as_str()).collect();
+        assert_eq!(at[0], "checks[0] of .tpl3k/template.toml");
+        assert_eq!(at[1], "checks[0] of .tpl3k/template.d/a.toml");
+
+        let err = |parts: &[(&str, &str)]| parse(parts).unwrap_err().to_string();
+        assert_eq!(
+            err(&[("a.toml", "[questions.ci]\ntype = \"int\"\n")]),
+            "invalid template: [questions] ci is in both .tpl3k/template.toml and .tpl3k/template.d/a.toml"
+        );
+        assert!(
+            err(&[
+                ("a.toml", &part("a")),
+                ("b.toml", "[files.a]\nwhen = \"true\"\n")
+            ])
+            .ends_with(
+                "[files] a is in both .tpl3k/template.d/a.toml and .tpl3k/template.d/b.toml"
+            )
+        );
+        for bad in ["[template]\nname = \"x\"\n", "x"] {
+            let e = err(&[("a.toml", bad)]);
+            assert!(e.starts_with("invalid .tpl3k/template.d/a.toml: "), "{e}");
+        }
+
+        assert!(is_part(".tpl3k/template.d/a.toml"));
+        for other in ["README.md", "x/a.toml"] {
+            assert!(!is_part(&format!("{PARTS}{other}")));
+        }
+    }
 
     #[test]
     fn folder_stays_inside_the_template() {
