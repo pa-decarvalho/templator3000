@@ -27,19 +27,27 @@ pub fn read(src: &Path) -> Result<(TemplateSpec, Tree)> {
     Ok((spec, tree))
 }
 
+pub fn not_a_folder(path: &str) -> miette::Report {
+    miette!("{path}: not a folder (symlinks are not supported)")
+}
+
 /// The files of `.tpl3k/template.d/`, by path.
 fn parts(src: &Path) -> Result<BTreeMap<String, String>> {
     let mut parts = BTreeMap::new();
     let dir = src.join(model::PARTS);
-    if !dir.try_exists().into_diagnostic()? {
-        return Ok(parts);
-    }
     let cannot_read = |path: &Path| format!("cannot read {}", path.display());
+    // Not followed: Git would not read a link, and one that leads nowhere is not "no folder".
+    match fs::symlink_metadata(&dir) {
+        Ok(kind) if kind.is_dir() => {}
+        Ok(_) => return Err(not_a_folder(&dir.display().to_string())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(parts),
+        Err(e) => return Err(e).into_diagnostic().wrap_err_with(|| cannot_read(&dir)),
+    }
     let entries = fs::read_dir(&dir).into_diagnostic();
     for entry in entries.wrap_err_with(|| cannot_read(&dir))? {
         let entry = entry.into_diagnostic()?;
         let path = entry.path();
-        let name = format!("{}{}", model::PARTS, entry.file_name().to_string_lossy());
+        let name = format!("{}/{}", model::PARTS, entry.file_name().to_string_lossy());
         let kind = entry.file_type().into_diagnostic()?;
         if kind.is_dir() || !model::is_part(&name) {
             continue;

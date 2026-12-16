@@ -3,11 +3,11 @@ use thiserror::Error;
 
 #[derive(Debug, Error, Diagnostic)]
 pub enum Error {
-    #[error("invalid manifest: {0}")]
+    #[error("invalid manifest")]
     #[diagnostic(code(tpl3k::manifest::invalid))]
     Manifest(#[from] toml::de::Error),
 
-    #[error("invalid manifest: {0}")]
+    #[error("invalid manifest")]
     #[diagnostic(code(tpl3k::manifest::invalid))]
     ManifestSyntax(#[from] toml_edit::TomlError),
 
@@ -22,11 +22,11 @@ pub enum Error {
     #[diagnostic(code(tpl3k::manifest::layer_ref))]
     LayerRef(String),
 
-    #[error("invalid .tpl3k/template.toml: {0}")]
+    #[error("invalid .tpl3k/template.toml")]
     #[diagnostic(code(tpl3k::template::invalid))]
     TemplateSpec(#[source] toml::de::Error),
 
-    #[error("invalid {path}: {source}")]
+    #[error("invalid {path}")]
     #[diagnostic(code(tpl3k::template::invalid))]
     TemplatePart {
         path: String,

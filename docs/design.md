@@ -107,7 +107,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   (#129): the same tables but `[template]`, so that all that is about a tool
   is in one file. Read after `template.toml` in alphabetical order, the same
   from a folder and from Git; a key in two files is an error, never an
-  override. `min_tool_version` is checked before them. Rejected: a list of
+  override. `min_tool_version` is checked before they are parsed. Rejected: a list of
   files in `template.toml`, as Copier's `!include`: one more thing to write.
 - `[[checks]]` (#122): answers that cannot go together, each with a `when`
   and an `error`, rendered after `[computed]` and before any write. All the

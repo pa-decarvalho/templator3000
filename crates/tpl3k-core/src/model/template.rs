@@ -58,11 +58,11 @@ struct Part {
 
 /// A template's manifest, and the folder of the files that complete it.
 pub const TEMPLATE: &str = ".tpl3k/template.toml";
-pub const PARTS: &str = ".tpl3k/template.d/";
+pub const PARTS: &str = ".tpl3k/template.d";
 
 /// Whether the template's manifest reads `path`: a `.toml` file directly in `PARTS`.
 pub fn is_part(path: &str) -> bool {
-    let name = path.strip_prefix(PARTS);
+    let name = path.strip_prefix(PARTS).and_then(|n| n.strip_prefix('/'));
     name.is_some_and(|n| n.ends_with(".toml") && !n.contains('/'))
 }
 
@@ -252,7 +252,15 @@ impl TemplateSpec {
             }
         }
         // After the version: an older tpl3k may not know what a part holds.
-        spec.add_parts(parts)?;
+        let from = spec.add_parts(parts)?;
+        let file = |table: &str, key: &str| {
+            let id = (table.to_owned(), key.to_owned());
+            from.get(&id).map_or(TEMPLATE, String::as_str)
+        };
+        let question = |name: &str, why: &dyn std::fmt::Display| {
+            let file = file("questions", name);
+            Error::InvalidTemplate(format!("question {name:?} of {file}: {why}"))
+        };
         // A source path may not be a valid glob, as `[id`: `check_files` tells.
         let globs = spec.files.keys().filter(|k| !is_template(k));
         spec.globs = globs
@@ -268,18 +276,14 @@ impl TemplateSpec {
             if matches!(q.kind, QuestionType::Choice | QuestionType::Multichoice)
                 && q.choices.is_empty()
             {
-                return Err(Error::InvalidTemplate(format!(
-                    "question {name:?} has no choices"
-                )));
+                return Err(question(name, &"no choices"));
             }
             if let Some(re) = &q.validate {
-                regex::Regex::new(re)
-                    .map_err(|e| Error::InvalidTemplate(format!("question {name:?}: {e}")))?;
+                regex::Regex::new(re).map_err(|e| question(name, &e))?;
             }
             if let Some(default) = &q.default {
-                crate::resolve::check(name, q, default).map_err(|e| {
-                    Error::InvalidTemplate(format!("default of question {name:?}: {e}"))
-                })?;
+                crate::resolve::check(name, q, default)
+                    .map_err(|e| question(name, &format!("its default: {e}")))?;
             }
         }
         if let Some(check) = spec.checks.iter().find(|c| c.error.trim().is_empty()) {
@@ -297,13 +301,19 @@ impl TemplateSpec {
             .find(|k| spec.questions.contains_key(*k))
         {
             return Err(Error::InvalidTemplate(format!(
-                "{name:?} is both a question and computed"
+                "{name:?} is both a question, in {}, and computed, in {}",
+                file("questions", name),
+                file("computed", name)
             )));
         }
         Ok(spec)
     }
 
-    fn add_parts(&mut self, parts: BTreeMap<String, String>) -> Result<(), Error> {
+    /// Returns the file of each entry that is not in `template.toml`, by table and key.
+    fn add_parts(
+        &mut self,
+        parts: BTreeMap<String, String>,
+    ) -> Result<BTreeMap<(String, String), String>, Error> {
         /// Moves the entries of a part's table, each declared in one file only.
         fn add<T>(
             table: &str,
@@ -352,7 +362,7 @@ impl TemplateSpec {
             name_checks(&mut part.checks, &path);
             self.checks.append(&mut part.checks);
         }
-        Ok(())
+        Ok(from)
     }
 }
 
@@ -368,7 +378,7 @@ mod tests {
                         [[checks]]\nwhen = \"a\"\nerror = \"a\"\n";
             let parts = parts
                 .iter()
-                .map(|(p, t)| (format!("{PARTS}{p}"), t.to_string()));
+                .map(|(p, t)| (format!("{PARTS}/{p}"), t.to_string()));
             TemplateSpec::parse_with(main, parts.collect())
         };
         let part = |q: &str| {
@@ -407,12 +417,23 @@ mod tests {
         );
         for bad in ["[template]\nname = \"x\"\n", "x"] {
             let e = err(&[("a.toml", bad)]);
-            assert!(e.starts_with("invalid .tpl3k/template.d/a.toml: "), "{e}");
+            assert_eq!(e, "invalid .tpl3k/template.d/a.toml");
         }
+
+        assert_eq!(
+            err(&[("a.toml", "[computed]\nci = \"1\"\n")]),
+            "invalid template: \"ci\" is both a question, in .tpl3k/template.toml, and computed, \
+             in .tpl3k/template.d/a.toml"
+        );
+        let e = err(&[("a.toml", "[questions.x]\ntype = \"choice\"\n")]);
+        assert_eq!(
+            e,
+            "invalid template: question \"x\" of .tpl3k/template.d/a.toml: no choices"
+        );
 
         assert!(is_part(".tpl3k/template.d/a.toml"));
         for other in ["README.md", "x/a.toml"] {
-            assert!(!is_part(&format!("{PARTS}{other}")));
+            assert!(!is_part(&format!("{PARTS}/{other}")));
         }
     }
 

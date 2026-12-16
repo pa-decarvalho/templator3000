@@ -452,4 +452,15 @@ fn a_template_in_several_files() {
         assert_eq!(read(&project, "chart.txt"), "web\n");
         assert!(read(&project, ".tpl3k/project.lock").contains("create-only"));
     }
+
+    // Not a folder (a link is the same): never ignored.
+    fs::remove_dir_all(repo.join(".tpl3k/template.d")).unwrap();
+    write(".tpl3k/template.d", "x");
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "two"]);
+    let path = repo.to_string_lossy().replace('\\', "/");
+    for (name, src) in [("c", format!("git+{path}")), ("d", path)] {
+        tpl3k(dir.path(), &["init", &src, "--project", name], 1);
+        assert!(!dir.path().join(name).join("chart.txt").exists());
+    }
 }

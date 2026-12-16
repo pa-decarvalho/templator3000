@@ -137,6 +137,10 @@ impl Repo {
                 .expect("ls-tree: <mode> <type> <id>\\t<path>");
             let mut meta = meta.split(' ');
             let (mode, id) = (meta.next().unwrap_or(""), meta.nth(1).unwrap_or(""));
+            // A folder is not listed, only its files.
+            if path == model::PARTS {
+                return Err(template::not_a_folder(&format!("{}: {path}", self.shown)));
+            }
             if path == model::TEMPLATE || model::is_part(path) {
                 specs.push((path, id, mode));
             }
