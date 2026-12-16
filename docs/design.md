@@ -107,8 +107,12 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   (#129): the same tables but `[template]`, so that all that is about a tool
   is in one file. Read after `template.toml` in alphabetical order, the same
   from a folder and from Git; a key in two files is an error, never an
-  override. `min_tool_version` is checked before they are parsed. Rejected: a list of
-  files in `template.toml`, as Copier's `!include`: one more thing to write.
+  override. Rejected: a list of files in `template.toml`, as Copier's
+  `!include`: one more thing to write.
+- `min_tool_version` is read alone, before the rest of `template.toml` and
+  `template.d/` (#134): what a newer tpl3k added is not an unknown name for
+  an older one, which says the version it needs. Without it, the error on an
+  unknown name says both causes: a typo, or a newer feature.
 - `[[checks]]` (#122): answers that cannot go together, each with a `when`
   and an `error`, rendered after `[computed]` and before any write. All the
   errors of a layer are shown at once; the questions just asked are asked
