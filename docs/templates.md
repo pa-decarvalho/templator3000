@@ -3,7 +3,7 @@
 A template is a Git repository (or a folder) with:
 
 - `.tpl3k/template.toml`: its name, its questions, its computed values and
-  its per-file rules;
+  its per-file rules, in [several files](#several-files) for a large one;
 - `template/`: what it generates, as it will be in the project. The rest of
   the repository (its README, its CI) stays out of the projects.
 
@@ -42,6 +42,30 @@ package_name = "{{ package_name }}"
 [files."src/{{ package_name }}/cli.py"]   # the source path, without .j2
 when = "{{ use_click }}"   # generated only when true
 ```
+
+### Several files
+
+A large template can put a part of it in the `.toml` files of
+`.tpl3k/template.d/`, for example all that is about one tool:
+
+```toml
+# .tpl3k/template.d/helm.toml
+[questions.helm_chart]
+type = "string"
+default = "chart"
+
+[files."helm.yaml"]
+strategy = "create-only"
+```
+
+They hold the same tables as `template.toml`, but `[template]`, which stays
+there. They are read after it, in alphabetical order, as if they were one
+file: a `[computed]` value can use those before it, and the last of the
+`[files]` rules that match wins. The same question, value or rule in two
+files is an error. Only the `.toml` files directly in the folder are read.
+
+A `tpl3k` that does not know this folder ignores it without a word: set
+`min_tool_version` to the release you write the template with.
 
 ## The generated folder
 

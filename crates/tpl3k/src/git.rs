@@ -2,12 +2,13 @@
 //! command (its SSH keys and credential helpers). A template is read at a commit, without a
 //! checkout: `ls-tree` gives the files and their mode, `cat-file` their content.
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use miette::{IntoDiagnostic, Result, WrapErr, bail, miette};
-use tpl3k_core::model::{FileEntry, Layer, TemplateSpec, Tree};
+use tpl3k_core::model::{self, FileEntry, Layer, TemplateSpec, Tree};
 use tpl3k_core::plan;
 use tpl3k_core::resolve::{self, Wanted};
 
@@ -123,10 +124,10 @@ impl Repo {
         Ok(String::from_utf8_lossy(&commit).trim().to_owned())
     }
 
-    /// `.tpl3k/template.toml` and its `folder` at `commit`; the executable bit is Git's mode `100755`.
+    /// The template's manifest and its `folder` at `commit`; the executable bit is Git's mode `100755`.
     pub fn read(&self, commit: &str) -> Result<(TemplateSpec, Tree)> {
         let listing = self.git(&["ls-tree", "-r", "-z", "--full-tree", commit])?;
-        let mut spec = None;
+        let mut specs = Vec::new();
         let mut listed = Vec::new();
         for line in listing.split(|b| *b == 0).filter(|l| !l.is_empty()) {
             let line = std::str::from_utf8(line)
@@ -136,17 +137,27 @@ impl Repo {
                 .expect("ls-tree: <mode> <type> <id>\\t<path>");
             let mut meta = meta.split(' ');
             let (mode, id) = (meta.next().unwrap_or(""), meta.nth(1).unwrap_or(""));
-            if path == ".tpl3k/template.toml" {
-                spec = Some(id.to_owned());
+            // A folder is not listed, only its files.
+            if path == model::PARTS {
+                return Err(template::not_a_folder(&format!("{}: {path}", self.shown)));
+            }
+            if path == model::TEMPLATE || model::is_part(path) {
+                specs.push((path, id, mode));
             }
             listed.push((path, id, mode));
         }
-        let spec =
-            spec.ok_or_else(|| miette!("{}: no .tpl3k/template.toml at {commit}", self.shown))?;
-        let spec = self.blobs(&[&spec])?.remove(0);
-        let spec = String::from_utf8(spec)
-            .map_err(|_| miette!("{}: .tpl3k/template.toml is not UTF-8", self.shown))?;
-        let spec = TemplateSpec::parse(&spec)?;
+        self.only_plain(&specs)?;
+        let ids: Vec<&str> = specs.iter().map(|(_, id, _)| *id).collect();
+        let mut texts = BTreeMap::new();
+        for ((path, _, _), text) in specs.iter().zip(self.blobs(&ids)?) {
+            let text = String::from_utf8(text)
+                .map_err(|_| miette!("{}: {path} is not UTF-8", self.shown))?;
+            texts.insert((*path).to_owned(), text);
+        }
+        let main = texts
+            .remove(model::TEMPLATE)
+            .ok_or_else(|| miette!("{}: no {} at {commit}", self.shown, model::TEMPLATE))?;
+        let spec = TemplateSpec::parse_with(&main, texts)?;
         let prefix = format!("{}/", spec.template.folder);
         listed.retain(|(path, _, _)| path.starts_with(&prefix));
         if listed.is_empty() {
@@ -155,15 +166,7 @@ impl Repo {
                 &format!("{} at {commit}", self.shown),
             ));
         }
-        if let Some((path, _, mode)) = listed
-            .iter()
-            .find(|(_, _, mode)| !matches!(*mode, "100644" | "100755"))
-        {
-            bail!(
-                "{}: {path}: only plain files are supported (mode {mode})",
-                self.shown
-            );
-        }
+        self.only_plain(&listed)?;
         let ids: Vec<&str> = listed.iter().map(|(_, id, _)| *id).collect();
         let tree = listed
             .iter()
@@ -179,6 +182,18 @@ impl Repo {
             })
             .collect();
         Ok((spec, tree))
+    }
+
+    /// Refuses a symlink or a submodule among `(path, id, mode)`.
+    fn only_plain(&self, listed: &[(&str, &str, &str)]) -> Result<()> {
+        let plain = |mode: &str| matches!(mode, "100644" | "100755");
+        if let Some((path, _, mode)) = listed.iter().find(|(_, _, mode)| !plain(mode)) {
+            bail!(
+                "{}: {path}: only plain files are supported (mode {mode})",
+                self.shown
+            );
+        }
+        Ok(())
     }
 
     /// The contents of the blobs, in order: `git cat-file --batch`.

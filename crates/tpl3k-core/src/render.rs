@@ -36,11 +36,11 @@ pub fn check_answers(
     let env = env();
     let ctx = context(&env, spec, answers, layers)?;
     let mut reasons = Vec::new();
-    for (i, check) in spec.checks.iter().enumerate() {
-        let at = format!("checks[{i}]");
-        if is_true(eval(&env, &check.when, &ctx, &at)?, &at)? {
+    for check in &spec.checks {
+        let at = &check.at;
+        if is_true(eval(&env, &check.when, &ctx, at)?, at)? {
             // A mistake in the text must not hide the refusal: shown as written.
-            let error = render_str(&env, &check.error, &ctx, &at);
+            let error = render_str(&env, &check.error, &ctx, at);
             let error = error.unwrap_or_else(|_| check.error.clone());
             reasons.push(error.trim().to_owned());
         }
