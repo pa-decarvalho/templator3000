@@ -33,13 +33,7 @@ pub fn render(
         let value = eval(&env, expr, &ctx, &format!("exports.{name}"))?;
         exports.insert(name.clone(), value);
     }
-    for key in spec.files.keys() {
-        if !files.contains_key(key) && !files.contains_key(&format!("{key}.j2")) {
-            return Err(Error::InvalidTemplate(format!(
-                "[files.{key:?}] matches no file"
-            )));
-        }
-    }
+    spec.check_files(files.keys())?;
 
     let mut out = Tree::new();
     for (source, entry) in files {
@@ -545,6 +539,28 @@ when = "{{ click }}"
         v.iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn file_rules_name_a_file_or_match_some() {
+        let name = "d/{% if 'web' in services %}a.toml{% endif %}.j2";
+        let check = |key: &str, rule: &str| {
+            let spec = format!("[files.\"{key}\"]\n{rule}\n");
+            paths(&spec, &[(name, ""), ("[id.ts", ""), ("e/{{ 'x' }}.md", "")])
+        };
+        let merge = "strategy = \"merge\"";
+        for key in ["d/*.toml", "d/a.toml", "**/*.md", "e/*", "[id.ts"] {
+            assert!(check(key, merge).is_ok(), "{key}");
+        }
+        for key in ["d/*.yml", "d/b.toml", "x/**", "[x", "e/{{ y }}.md"] {
+            let r = check(key, merge);
+            assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{key}: {r:?}");
+        }
+        // Whether and how often a file is generated: one source path only.
+        for rule in ["when = \"{{ true }}\"", "for = \"s in services\""] {
+            let r = check("d/*.toml", rule);
+            assert!(matches!(r, Err(Error::InvalidTemplate(_))), "{rule}: {r:?}");
+        }
     }
 
     #[test]

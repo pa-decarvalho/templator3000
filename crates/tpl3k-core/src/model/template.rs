@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use globset::{Glob, GlobMatcher};
 use indexmap::IndexMap;
 use serde::Deserialize;
 
@@ -22,9 +23,13 @@ pub struct TemplateSpec {
     /// `[computed]`.
     #[serde(default)]
     pub exports: IndexMap<String, String>,
-    /// Keyed by source path in `template/`, without `.j2`.
+    /// In declaration order, keyed by source path in `template/`, without `.j2`, or by a glob
+    /// on the generated paths.
     #[serde(default)]
-    pub files: BTreeMap<String, TemplateFileRule>,
+    pub files: IndexMap<String, TemplateFileRule>,
+    /// The keys of `files` that can be a glob.
+    #[serde(skip)]
+    globs: BTreeMap<String, GlobMatcher>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -90,15 +95,73 @@ pub struct FileEntry {
     pub source: String,
 }
 
+/// A source path's key in `[files]`.
+fn key(source: &str) -> &str {
+    source.strip_suffix(".j2").unwrap_or(source)
+}
+
 impl TemplateSpec {
+    /// The last rule that sets `field` for a generated file: by its source, or by a glob.
+    pub fn rule<T>(
+        &self,
+        path: &str,
+        source: &str,
+        field: impl Fn(&TemplateFileRule) -> Option<T>,
+    ) -> Option<T> {
+        let glob = |k: &String| self.globs.get(k).is_some_and(|g| g.is_match(path));
+        let mut rules = self.files.iter().rev();
+        rules.find_map(|(k, rule)| (k == key(source) || glob(k)).then(|| field(rule))?)
+    }
+
+    /// Each `[files]` key names one of the sources, or is a glob that can match what they
+    /// generate: a typo is an error. The answers are not known here, so the names are compared
+    /// without their `{% %}`, and one with an `else` may be anything.
+    pub fn check_files<'a>(
+        &self,
+        sources: impl Iterator<Item = &'a String> + Clone,
+    ) -> Result<(), Error> {
+        let tag = regex::Regex::new(r"\{%.*?%\}").expect("regex");
+        let bad = |k: &str, why: &str| Err(Error::InvalidTemplate(format!("[files.{k:?}] {why}")));
+        for (k, rule) in &self.files {
+            if sources.clone().any(|s| key(s) == k) {
+                continue;
+            }
+            let matches = self.globs.get(k).is_some_and(|glob| {
+                sources.clone().any(|s| {
+                    s.contains("{% el")
+                        || s.contains("{%- el")
+                        || glob.is_match(&*tag.replace_all(key(s), ""))
+                })
+            });
+            if !matches {
+                return bad(k, "matches no file");
+            }
+            if rule.when.is_some() || rule.each.is_some() {
+                return bad(k, "is a pattern: `when` and `for` need one source path");
+            }
+        }
+        Ok(())
+    }
+
     /// Whether one source gives a file per item of a list: a loop in its name, or `for`.
     pub fn is_loop(&self, source: &str) -> bool {
-        let key = source.strip_suffix(".j2").unwrap_or(source);
-        source.contains("endfor") || self.files.get(key).is_some_and(|f| f.each.is_some())
+        source.contains("endfor")
+            || self
+                .files
+                .get(key(source))
+                .is_some_and(|f| f.each.is_some())
     }
 
     pub fn parse(text: &str) -> Result<Self, Error> {
-        let spec: Self = toml::from_str(text).map_err(Error::TemplateSpec)?;
+        let mut spec: Self = toml::from_str(text).map_err(Error::TemplateSpec)?;
+        // A source path may not be a valid glob, as `[id`: then it is only that.
+        let globs = spec
+            .files
+            .keys()
+            .filter(|k| !k.contains("{{") && !k.contains("{%"));
+        spec.globs = globs
+            .filter_map(|k| Some((k.clone(), Glob::new(k).ok()?.compile_matcher())))
+            .collect();
         if let Some(min) = &spec.template.min_tool_version {
             let req = semver::VersionReq::parse(&format!(">={min}"))
                 .map_err(|e| Error::InvalidTemplate(format!("min_tool_version {min:?}: {e}")))?;
