@@ -104,10 +104,12 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   its `choices` and its `validate`; so are the defaults, when the template
   loads.
 - `[[checks]]` (#122): answers that cannot go together, each with a `when`
-  and an `error`, both rendered after `[computed]` and before anything else,
-  so before any write. All the errors are shown at once. A check says what is
-  wrong (`when` true: refused), so that `when` means "applies" here too. A
-  base rendered again from the lock passes them: its answers did.
+  and an `error`, rendered after `[computed]` and before any write. All the
+  errors of a layer are shown at once; the questions just asked are asked
+  again. A check says what is wrong (`when` true: refused), so that `when`
+  means "applies" here too. Only the manifest's answers are checked, not a
+  base rendered again from the lock: after `sync --layer`, it can pair the
+  new exports of a layer with the old answers of another.
 - A text that is only `{{ expr }}` (a computed value, a `when`) is evaluated
   as an expression and keeps its type: a computed `false` stays false. Any
   other text renders to a string. `when` must give true or false, and each

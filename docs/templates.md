@@ -85,7 +85,7 @@ The defaults are checked as the answers are, when the template loads.
 ### Answers that do not go together
 
 `[[checks]]` refuses a combination of answers: when `when` gives `true`,
-`tpl3k` shows `error` and writes no file.
+`tpl3k` shows `error` and generates nothing.
 
 ```toml
 [[checks]]
@@ -94,8 +94,13 @@ error = "zizmor needs ci = \"github\", not {{ ci }}"
 ```
 
 Both can use the answers, the `[computed]` values and the earlier layers'
-exports. Every check is tried, and all the errors are shown together. A
-`tpl3k` too old to know `[[checks]]` refuses the template.
+exports. All the errors of a template are shown together, and the questions
+asked in the terminal are asked again. The template's own defaults are
+checked only then, not when it loads: try it with them. A `tpl3k` too old to
+know `[[checks]]` refuses the template.
+
+In a project, answers that must change together are changed in
+`.tpl3k/project.toml`, then `tpl3k sync`: `tpl3k set` changes one only.
 
 ## Several layers
 

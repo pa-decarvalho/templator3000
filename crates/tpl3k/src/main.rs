@@ -251,7 +251,8 @@ fn render(src: &Path, dest: &Path) -> Result<()> {
     let (spec, files) = template::read(src)?;
     let empty = toml::Table::new();
     let answers = resolve::resolve_answers(&spec, &empty, &empty, template::ask)?;
-    let (tree, _) = render::render(&spec, &files, &answers, &toml::Table::new())?;
+    render::check_answers(&spec, &answers, &empty)?;
+    let (tree, _) = render::render(&spec, &files, &answers, &empty)?;
     template::write(dest, &tree)?;
     println!("Rendered {} files into {}", tree.len(), dest.display());
     Ok(())

@@ -246,6 +246,11 @@ impl TemplateSpec {
                 })?;
             }
         }
+        if spec.checks.iter().any(|c| c.error.trim().is_empty()) {
+            return Err(Error::InvalidTemplate(
+                "a check has an empty `error`".to_owned(),
+            ));
+        }
         if spec.questions.contains_key("layers") || spec.computed.contains_key("layers") {
             return Err(Error::InvalidTemplate(
                 "\"layers\" is reserved for the earlier layers' exports".to_owned(),
