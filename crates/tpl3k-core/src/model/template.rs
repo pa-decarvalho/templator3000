@@ -92,6 +92,8 @@ pub struct Question {
     pub choices: Vec<toml::Value>,
     /// Regex a `string` answer must match.
     pub validate: Option<String>,
+    /// Rendered with the answers before it: the question is asked only when it gives `true`.
+    pub when: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -286,6 +288,9 @@ impl TemplateSpec {
             }
             if let Some(re) = &q.validate {
                 regex::Regex::new(re).map_err(|e| question(name, &e))?;
+            }
+            if let Some(when) = &q.when {
+                crate::render::check_syntax(when).map_err(|e| question(name, &e))?;
             }
             if let Some(default) = &q.default {
                 crate::resolve::check(name, q, default)

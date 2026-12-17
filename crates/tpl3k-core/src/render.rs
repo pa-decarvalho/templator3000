@@ -134,6 +134,16 @@ pub fn render(
     Ok((out, exports))
 }
 
+/// A question's `when`, with the answers before it.
+pub(crate) fn condition(text: &str, answers: &toml::Table, at: &str) -> Result<bool, Error> {
+    is_true(eval(&env(), text, answers, at)?, at)
+}
+
+/// A mistake in a text's syntax, told when the template loads, before any question.
+pub(crate) fn check_syntax(text: &str) -> Result<(), minijinja::Error> {
+    env().template_from_str(text).map(drop)
+}
+
 /// The value of a `when`.
 fn is_true(value: toml::Value, key: &str) -> Result<bool, Error> {
     match value {

@@ -113,6 +113,11 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   `template.d/` (#134): what a newer tpl3k added is not an unknown name for
   an older one, which says the version it needs. Without it, the error on an
   unknown name says both causes: a typo, or a newer feature.
+- A question's `when` (#140): rendered with the answers of the questions
+  before it (not `[variables]`, worked out after all of them). False: not
+  asked, its default, or no variable at all, so that a file using it fails
+  instead of rendering an empty text, as in Copier. An answer in the project
+  or its `[vars]` is ignored but kept: the manifest is the user's.
 - `[variables]` (#141): the values a template never asks, any TOML value;
   a text in it, also inside a list or a table, is rendered with the answers
   and the variables before it. It replaced `[computed]`, which took only
