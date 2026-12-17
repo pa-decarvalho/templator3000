@@ -517,7 +517,10 @@ strategy = "ignore"
             Err(Error::Manifest { help, .. }) => help,
             other => panic!("{other:?}"),
         };
-        assert_eq!(help(old).as_deref(), Some("[vars] is now [shared]"));
+        assert_eq!(
+            help(old).as_deref(),
+            Some("[vars] is now [shared]: rename it")
+        );
         assert_eq!(help("[[layers]]\nsrc = \"x\"\nvars = 1\n"), None);
         let strategy = "[files.\"a\"]\nstrategy = \"replace\"\n";
         assert!(ManifestFile::parse(strategy).is_err());

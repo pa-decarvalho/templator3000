@@ -430,7 +430,7 @@ mod tests {
         let moved = help("", "[template]\nname = \"t\"\n").unwrap();
         assert!(moved.contains("template.toml"));
         let renamed = help("[computed]\nx = \"1\"\n", "").unwrap();
-        assert_eq!(renamed, "[computed] is now [variables]");
+        assert_eq!(renamed, "[computed] is now [variables]: rename it");
         assert_eq!(help("", "[computed]\n"), Some(renamed));
         let key = help("[questions.x]\ntype = \"string\"\ncomputed = 1\n", "").unwrap();
         assert!(key.contains("newer tpl3k"));

@@ -11,7 +11,7 @@ pub(crate) fn renamed(error: &toml::de::Error) -> Option<String> {
         message.starts_with(&format!("unknown field `{old}`"))
             && message.contains(&format!("`{new}`"))
     })?;
-    Some(format!("[{old}] is now [{new}]"))
+    Some(format!("[{old}] is now [{new}]: rename it"))
 }
 
 #[derive(Debug, Error, Diagnostic)]
