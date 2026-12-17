@@ -273,14 +273,20 @@ after = ["uv run scripts/migrate_config.py"]                # after
 - A file that a `before` command moves, its content unchanged, to a path the
   new release generates keeps its local changes: tpl3k merges the release
   into it there, as for a file moved by hand.
-- A command that fails stops the sync. Before: nothing is written. After: the
-  files and the lock are, and tpl3k lists the commands left to run by hand.
+- A `before` command that fails stops the sync before the files are written;
+  the commands before it ran, and the manifest keeps its new version: fix, then
+  `tpl3k sync` runs them all again. An `after` command that fails: the files
+  and the lock are written, and tpl3k lists the commands left to run by hand.
+- With conflicts, the `after` commands do not run (they would read the
+  markers): tpl3k lists them, to run once the conflicts are resolved.
+- A command that renders to nothing, as a false `{% if %}`, does not run.
 - `sync --dry-run` lists them; `diff` and `check` run nothing.
 
 They run the template's code on the user's machine: only for a source the
 user trusts, `--trust` or `trusted_sources` in `~/.config/tpl3k/config.toml`
 (`$XDG_CONFIG_HOME/tpl3k/config.toml` when set), each a prefix of the
-manifest's `src`:
+manifest's `src` (a `git+` in front is left out on both sides; a `src` with
+`..` or `.` in its path is never trusted by the list):
 
 ```toml
 trusted_sources = ["https://github.com/my-org/"]   # end with "/": not my-org-evil/

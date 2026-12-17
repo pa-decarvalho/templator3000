@@ -38,14 +38,43 @@ pub fn trusted(src: &str) -> Result<bool> {
     let config: toml::Table = text.parse().map_err(|e| bad(&format!("{e}")))?;
     let mut prefixes = Vec::new();
     for (key, value) in &config {
-        let list = value.as_array().filter(|_| key == "trusted_sources");
-        let list = list.ok_or_else(|| bad(&format!("unknown key {key:?}")))?;
-        for prefix in list {
+        if key != "trusted_sources" {
+            return Err(bad(&format!("unknown key {key:?}")));
+        }
+        let list = value.as_array();
+        for prefix in list.ok_or_else(|| bad("trusted_sources is a list of texts"))? {
             let prefix = prefix.as_str();
-            prefixes.push(prefix.ok_or_else(|| bad("trusted_sources holds texts"))?);
+            prefixes.push(prefix.ok_or_else(|| bad("trusted_sources is a list of texts"))?);
         }
     }
-    Ok(prefixes
+    Ok(allowed(&prefixes, src))
+}
+
+/// Whether one of `prefixes` starts `src`.
+fn allowed(prefixes: &[&str], src: &str) -> bool {
+    // Git resolves `..` and `%2e` before it fetches: a path with them could leave the prefix.
+    let dots = src.split(['/', '\\']).any(|s| s == ".." || s == ".");
+    if dots || src.to_lowercase().contains("%2e") {
+        return false;
+    }
+    // `git+` says how to fetch, not where.
+    let bare = |s: &str| s.strip_prefix("git+").unwrap_or(s).to_owned();
+    let src = bare(src);
+    prefixes
         .iter()
-        .any(|prefix| !prefix.is_empty() && src.starts_with(prefix)))
+        .any(|prefix| !prefix.is_empty() && src.starts_with(&bare(prefix)))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_prefix_of_the_source() {
+        let allowed = |src| super::allowed(&["https://github.com/org/"], src);
+        assert!(allowed("https://github.com/org/tpl"));
+        assert!(allowed("git+https://github.com/org/tpl"));
+        assert!(!allowed("https://github.com/org-evil/tpl"));
+        assert!(!allowed("https://github.com/org/../evil/tpl"));
+        assert!(!allowed("https://github.com/org/%2E%2E/evil/tpl"));
+        assert!(!super::allowed(&[""], "anything"));
+    }
 }

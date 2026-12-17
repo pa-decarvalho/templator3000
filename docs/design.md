@@ -58,9 +58,16 @@ the freedom of a command was preferred.
   generates: its lock entry takes that path's source, so the plan follows it
   as a move by hand (#112) and the 3-way merge keeps the local changes. Else
   it would be a new file, and a conflict.
-- A failing command stops the sync: before, nothing written; after, the files
-  and the lock are written, the commands left are listed. `--dry-run` lists
-  the commands; `diff` and `check` never run them.
+- A failing command stops the sync: before, no file written, but the commands
+  before it ran, so the manifest edited by `upgrade` or `set` stays and
+  `tpl3k sync` runs them again (they must be safe to run twice, as Copier
+  asks); after, the files and the lock are written, the commands left are
+  listed. With conflicts, the `after` commands wait, listed: they would read
+  the markers. Only the layers being synced (`--layer`) run theirs.
+  `--dry-run` lists the commands; `diff` and `check` never run them.
+- The trusted prefix is matched on the `src` without `git+`; a `src` with a
+  `..` or `.` segment, or `%2e`, is never trusted by the list: Git resolves
+  them, and could fetch outside the prefix.
 
 ## Code
 

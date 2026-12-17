@@ -529,8 +529,11 @@ pub fn follow_moves(
         let [(to, _)] = new.iter().filter(|(_, c)| same(c)).collect::<Vec<_>>()[..] else {
             continue;
         };
+        // Only the layers that generated it: another layer's file is another file.
+        let owners = &old.files[&from].owners;
         let source = targets
             .iter()
+            .filter(|t| owners.contains(&t.layer.name))
             .find_map(|t| t.tree.get(*to))
             .map(|e| e.source.clone());
         if let (Some(source), Some(file)) = (source, old.files.get_mut(&from)) {

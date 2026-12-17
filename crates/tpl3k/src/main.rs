@@ -279,6 +279,8 @@ fn edit_then_sync(
     sync::write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
     match sync::prepare(manifest_path, git, false, None, None, true) {
         Ok(prepared) => sync::apply_prepared(manifest_path, prepared, false),
+        // A migration's command ran: the edited manifest stays, for `tpl3k sync`.
+        Err(e) if sync::CHANGED.load(std::sync::atomic::Ordering::Relaxed) => Err(e),
         Err(e) => {
             if let Err(restore) = sync::write_atomic(manifest_path, before.as_bytes(), false) {
                 eprintln!("warning: {restore:?}");

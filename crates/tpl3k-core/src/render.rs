@@ -172,6 +172,8 @@ pub fn migrations(
         commands
             .iter()
             .map(|c| render_str(&env, c, &ctx, at).map(|c| c.trim().to_owned()))
+            // An `{% if %}` that gives nothing: no command.
+            .filter(|c| !matches!(c, Ok(c) if c.is_empty()))
             .collect()
     };
     due.into_iter()
