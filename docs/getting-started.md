@@ -5,9 +5,15 @@
 `tpl3k init` takes a template, asks its questions, and writes the project:
 
 ```console
-$ tpl3k init https://github.com/pa-decarvalho/tpl3k-template-example --project my-app
+$ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example --project my-app
 $ cd my-app
 ```
+
+`--trust`: this template runs commands, `git init` after the first sync and
+a migration at some upgrades. tpl3k runs a template's commands only when you
+trust it: `--trust` for one command, or its source in `trusted_sources` of
+`~/.config/tpl3k/config.toml` for good. Without it, tpl3k shows the commands
+and writes nothing. See [Trust](templates.md#trust).
 
 Commit everything, `.tpl3k/` included: `project.toml` says which template
 and which answers, `project.lock` what was generated from it. Git ignores
@@ -47,7 +53,7 @@ The manifest then holds the template's questions, as comments:
 # python_version = "3.12"
 ```
 
-Remove the `#` before a name to answer it, then run `tpl3k sync`. A line left
+Remove the `#` before a name to answer it, then run `tpl3k --trust sync`. A line left
 as a comment follows the template, even when its default changes later. A
 question without a default says `required`: `sync` asks it when it is left so (but a `table` is
 never asked: answer it there). `tpl3k add --no-sync` does the same
@@ -71,6 +77,9 @@ $ tpl3k status       # each generated file: unchanged, changed, deleted or in co
 
 `tpl3k diff` shows what a sync would write, `tpl3k sync --dry-run` the plan;
 `tpl3k upgrade --latest` goes past the range, to the newest release.
+A release whose [migrations](templates.md#migrations) or
+[hooks](templates.md#hooks) run commands needs `--trust` here too, unless
+its source is in `trusted_sources`.
 
 For each file, `tpl3k` compares three versions: what the template generated
 last time (the base, from the lock), what it generates now, and your file.
