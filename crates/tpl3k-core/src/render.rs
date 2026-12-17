@@ -135,6 +135,11 @@ pub fn render(
 }
 
 /// The value of a `when`.
+/// A question's `when`, with the answers before it.
+pub(crate) fn condition(text: &str, answers: &toml::Table, at: &str) -> Result<bool, Error> {
+    is_true(eval(&env(), text, answers, at)?, at)
+}
+
 fn is_true(value: toml::Value, key: &str) -> Result<bool, Error> {
     match value {
         toml::Value::Boolean(b) => Ok(b),

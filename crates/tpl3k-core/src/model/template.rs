@@ -92,6 +92,8 @@ pub struct Question {
     pub choices: Vec<toml::Value>,
     /// Regex a `string` answer must match.
     pub validate: Option<String>,
+    /// Rendered with the answers before it: the question is asked only when it gives `true`.
+    pub when: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

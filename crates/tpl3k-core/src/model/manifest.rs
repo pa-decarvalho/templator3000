@@ -235,6 +235,10 @@ impl ManifestFile {
                 (None, false) => choices.join(", "),
                 (Some(help), false) => format!("{help} ({})", choices.join(", ")),
             };
+            let about = match &q.when {
+                Some(when) => format!("{about}\nOnly when {when}").trim_start().to_owned(),
+                None => about,
+            };
             let key = toml_edit::Key::new(name);
             let answer = match (self.manifest.vars.get(name), &q.default) {
                 (Some(var), _) => format!("{key} = {}  # from [vars]", one_line(var)),
@@ -574,6 +578,7 @@ choices = ["github", "none"]
 [questions.owner]
 type = "string"
 default = "me"
+when = "{{ ci == 'github' }}"
 [questions.note]
 type = "string"
 help = "One\n\ntw\ro"
@@ -596,7 +601,7 @@ default = { x = 1 }
         assert!(
             text.contains(
                 "\n# CI platform (\"github\", \"none\")\n# ci =  # required: choice\n\n\
-                 # owner = \"us\"  # from [vars]\n\n# One\n#\n# tw o\n"
+                 # Only when {{ ci == 'github' }}\n# owner = \"us\"  # from [vars]\n\n# One\n#\n# tw o\n"
             ),
             "{text}"
         );
@@ -607,7 +612,7 @@ default = { x = 1 }
         let start = text.find("# ci =").unwrap();
         let answered: String = text[start..]
             .lines()
-            .filter(|l| !["# One", "#", "# tw o"].contains(l))
+            .filter(|l| !["# One", "#", "# tw o"].contains(l) && !l.starts_with("# Only"))
             .map(|l| l.strip_prefix("# ").unwrap_or(l))
             .map(|l| l.replace("ci = ", "ci = \"none\"") + "\n")
             .collect();

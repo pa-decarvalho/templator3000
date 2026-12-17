@@ -121,7 +121,8 @@ fn version_error(src: &str, reason: &str) -> Error {
 }
 
 /// The answer of each question: the layer's answers, then the shared `vars`, then the
-/// template's default, then `ask` (the CLI's prompt; `None` when it cannot ask).
+/// template's default, then `ask` (the CLI's prompt; `None` when it cannot ask). A question
+/// whose `when` gives `false` takes its default, or is left out: its answers are ignored.
 pub fn resolve_answers(
     spec: &TemplateSpec,
     answers: &toml::Table,
@@ -130,6 +131,15 @@ pub fn resolve_answers(
 ) -> Result<toml::Table, Error> {
     let mut resolved = toml::Table::new();
     for (name, q) in &spec.questions {
+        if let Some(when) = &q.when
+            && !crate::render::condition(when, &resolved, &format!("questions.{name}"))?
+        {
+            // The default was checked when the template loaded.
+            if let Some(default) = &q.default {
+                resolved.insert(name.clone(), default.clone());
+            }
+            continue;
+        }
         let value = match answers
             .get(name)
             .or_else(|| vars.get(name))
@@ -216,6 +226,33 @@ default = ["a"]
         assert_eq!(r["name"].as_str(), Some("layer"));
         // Questions come back in declaration order.
         assert_eq!(r.keys().collect::<Vec<_>>(), ["name", "version", "tags"]);
+    }
+
+    #[test]
+    fn a_question_only_when() {
+        let spec = TemplateSpec::parse(
+            "[template]\nname = \"t\"\n[questions.docker]\ntype = \"bool\"\n\
+             [questions.registry]\ntype = \"string\"\nwhen = \"{{ docker }}\"\n\
+             [questions.tag]\ntype = \"string\"\nwhen = \"{{ docker }}\"\ndefault = \"latest\"\n",
+        )
+        .unwrap();
+        let asked = |name: &str, _: &Question| Some(toml::Value::from(name));
+        let given = table("docker = false\nregistry = \"r\"\ntag = \"t\"");
+        let r = resolve_answers(&spec, &given, &table("registry = \"v\""), asked).unwrap();
+        // Hidden: no answer used, the default or nothing.
+        assert_eq!(r, table("docker = false\ntag = \"latest\""));
+        let r = resolve_answers(&spec, &table("docker = true"), &table(""), asked).unwrap();
+        assert_eq!(r["registry"].as_str(), Some("registry"));
+        assert_eq!(r["tag"].as_str(), Some("latest"));
+
+        let text = "[template]\nname = \"t\"\n[questions.x]\ntype = \"bool\"\nwhen = \"{{ 1 }}\"\n";
+        let r = resolve_answers(
+            &TemplateSpec::parse(text).unwrap(),
+            &table(""),
+            &table(""),
+            asked,
+        );
+        assert!(matches!(r, Err(Error::InvalidTemplate(m)) if m.contains("questions.x")));
     }
 
     #[test]

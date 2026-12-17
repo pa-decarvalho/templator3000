@@ -107,6 +107,24 @@ be rendered again, so your changes would conflict with the template's.
 
 The defaults are checked as the answers are, when the template loads.
 
+### A question only on a condition
+
+```toml
+[questions.use_docker]
+type = "bool"
+
+[questions.registry]
+type = "string"
+when = "{{ use_docker }}"   # the answers of the questions before it
+```
+
+When `when` gives `false`, the question is not asked: its value is its
+default, and without one the variable does not exist, so using it is an
+error. Write `{{ registry if use_docker else '' }}` in a file or a
+`[variables]` value. An answer already in the project, or in its `[vars]`,
+is ignored and left there: it is used again once the question is back.
+`init --no-sync` shows the condition above the question.
+
 ### Answers that do not go together
 
 `[[checks]]` refuses a combination of answers: when `when` gives `true`,
