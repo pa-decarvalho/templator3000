@@ -1,3 +1,13 @@
+# [0.12.0](https://github.com/pa-decarvalho/tpl3k/compare/0.11.1...0.12.0) - 2026-12-17
+
+### 🚀 Features
+
+- messages from the template after a generation or an upgrade (#175) [_(85d8b318)_](https://github.com/pa-decarvalho/tpl3k/commit/85d8b3189c709d56978fc9bb68044287aae5c5f5)
+
+- hooks, commands a trusted template runs after a sync (#165) [_(b0996636)_](https://github.com/pa-decarvalho/tpl3k/commit/b09966364b8ec64a5e649ab8b96178e87227d257)
+
+- migrations, commands a trusted template runs between releases (#163) [_(457f0b29)_](https://github.com/pa-decarvalho/tpl3k/commit/457f0b298103a802a5d1febd14283840c4b8102d)
+
 # [0.11.1](https://github.com/pa-decarvalho/tpl3k/compare/0.11.0...0.11.1) - 2026-12-17
 
 ### 🐛 Bug Fixes
