@@ -519,10 +519,13 @@ when = "{{ click }}"
             "4 8081 3 {'lib': False, 'n': 'n=2'} 2024-01-01"
         );
 
-        let bad = "[template]\nname = \"t\"\n[variables]\nall = [1, { a = \"{{ nope }}\" }]\n";
+        let bad = "[template]\nname = \"t\"\n[variables]\nall = [1, { a = \"x{{ nope }}\" }]\n";
         let bad = TemplateSpec::parse(bad).unwrap();
         let e = render(&bad, &files, &answers(true)).unwrap_err();
-        assert!(matches!(e, Error::Render { at, .. } if at == "variables.all[1].a"));
+        assert!(
+            matches!(&e, Error::Render { at, .. } if at == "variables.all[1].a"),
+            "{e:?}"
+        );
     }
 
     #[test]
