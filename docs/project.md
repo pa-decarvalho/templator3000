@@ -15,7 +15,7 @@ A project keeps its tpl3k files in `.tpl3k/`:
 `.tpl3k/project.toml`:
 
 ```toml
-[vars]                 # answers shared by every template that asks them
+[shared]               # answers shared by every template that asks them
 project_name = "my-app"
 
 [[layers]]
@@ -50,10 +50,13 @@ that layer's files. A full example:
 ## Answers
 
 For each question of the template, `tpl3k` takes the layer's `answers`,
-then `[vars]`, then the question's default, and asks only when none gives
+then `[shared]`, then the question's default, and asks only when none gives
 one. What you answer at a prompt is saved in `answers`, so the next sync
 does not ask again. Without a terminal (`--no-input`, CI), a missing answer
 is an error.
+
+`[shared]` was `[vars]`: a manifest that still has `[vars]` is refused;
+rename the table.
 
 Every answer is checked against its question: its type, its choices, its
 pattern.

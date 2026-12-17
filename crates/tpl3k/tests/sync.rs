@@ -233,7 +233,7 @@ fn add_set_and_remove() {
     // 3.13 is a choice's text, not a float.
     tpl3k(d, &["set", "python.python_version=3.13"]);
     assert!(read(d, "pyproject.toml").contains(">=3.13"));
-    tpl3k(d, &["set", "vars.project_name=other-app"]);
+    tpl3k(d, &["set", "shared.project_name=other-app"]);
     assert!(d.join("src/other_app/__init__.py").exists());
 
     // Refused: the manifest is left as it was.

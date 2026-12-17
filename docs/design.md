@@ -98,7 +98,12 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   `layers` is reserved. The lock keeps each layer's exports, so that a base
   rendered again from the lock sees what the earlier layers gave.
 
-- Answers: the layer's `answers`, then `[vars]`, then the question's
+- `[shared]` (#142): the project's answers shared by its layers. It was
+  `[vars]`, a name too close to a template's `[variables]` for answers; a
+  manifest with `[vars]` is refused with the new name (alpha). Rejected:
+  `[answers]`, as each layer already has `answers`; `[shared_answers]`,
+  long.
+- Answers: the layer's `answers`, then `[shared]`, then the question's
   `default`, then a prompt. Without a terminal, a missing answer is an error;
   a `table` answer is never asked. Every answer is checked against its type,
   its `choices` and its `validate`; so are the defaults, when the template
@@ -117,7 +122,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   before it (not `[variables]`, worked out after all of them). False: not
   asked, its default, or no variable at all, so that a file using it fails
   instead of rendering an empty text, as in Copier. An answer in the project
-  or its `[vars]` is ignored but kept: the manifest is the user's.
+  or its `[shared]` is ignored but kept: the manifest is the user's.
 - `[variables]` (#141): the values a template never asks, any TOML value;
   a text in it, also inside a list or a table, is rendered with the answers
   and the variables before it. It replaced `[computed]`, which took only

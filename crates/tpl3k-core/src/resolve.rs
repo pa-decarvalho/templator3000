@@ -120,13 +120,13 @@ fn version_error(src: &str, reason: &str) -> Error {
     }
 }
 
-/// The answer of each question: the layer's answers, then the shared `vars`, then the
+/// The answer of each question: the layer's answers, then the project's `[shared]`, then the
 /// template's default, then `ask` (the CLI's prompt; `None` when it cannot ask). A question
 /// whose `when` gives `false` takes its default, or is left out: its answers are ignored.
 pub fn resolve_answers(
     spec: &TemplateSpec,
     answers: &toml::Table,
-    vars: &toml::Table,
+    shared: &toml::Table,
     mut ask: impl FnMut(&str, &Question) -> Option<toml::Value>,
 ) -> Result<toml::Table, Error> {
     let mut resolved = toml::Table::new();
@@ -142,7 +142,7 @@ pub fn resolve_answers(
         }
         let value = match answers
             .get(name)
-            .or_else(|| vars.get(name))
+            .or_else(|| shared.get(name))
             .or(q.default.as_ref())
         {
             Some(v) => v.clone(),
@@ -212,17 +212,17 @@ default = ["a"]
     }
 
     #[test]
-    fn precedence_answers_vars_default_ask() {
+    fn precedence_answers_shared_default_ask() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let asked = |_: &str, _: &Question| Some(toml::Value::from("asked"));
         let r = resolve_answers(&spec, &table(""), &table(""), asked).unwrap();
         assert_eq!(r["name"].as_str(), Some("asked"));
         assert_eq!(r["version"].as_str(), Some("3.12"));
-        let vars = table("name = \"from-vars\"\nversion = \"3.11\"");
-        let r = resolve_answers(&spec, &table(""), &vars, |_, _| None).unwrap();
-        assert_eq!(r["name"].as_str(), Some("from-vars"));
+        let shared = table("name = \"from-shared\"\nversion = \"3.11\"");
+        let r = resolve_answers(&spec, &table(""), &shared, |_, _| None).unwrap();
+        assert_eq!(r["name"].as_str(), Some("from-shared"));
         assert_eq!(r["version"].as_str(), Some("3.11"));
-        let r = resolve_answers(&spec, &table("name = \"layer\""), &vars, |_, _| None).unwrap();
+        let r = resolve_answers(&spec, &table("name = \"layer\""), &shared, |_, _| None).unwrap();
         assert_eq!(r["name"].as_str(), Some("layer"));
         // Questions come back in declaration order.
         assert_eq!(r.keys().collect::<Vec<_>>(), ["name", "version", "tags"]);

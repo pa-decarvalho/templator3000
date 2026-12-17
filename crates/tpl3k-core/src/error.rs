@@ -11,6 +11,13 @@ pub enum Error {
     #[diagnostic(code(tpl3k::manifest::invalid))]
     ManifestSyntax(#[from] toml_edit::TomlError),
 
+    #[error("[vars] is now [shared]")]
+    #[diagnostic(
+        code(tpl3k::manifest::invalid),
+        help("rename the table [shared] in .tpl3k/project.toml")
+    )]
+    OldVars,
+
     #[error("layer {0:?} is declared twice")]
     #[diagnostic(
         code(tpl3k::manifest::duplicate_layer),
@@ -62,7 +69,7 @@ pub enum Error {
     #[diagnostic(
         code(tpl3k::answer::missing),
         help(
-            "set it in the layer's answers or in [vars]; in a terminal, answer its prompt (a table answer is never asked)"
+            "set it in the layer's answers or in [shared]; in a terminal, answer its prompt (a table answer is never asked)"
         )
     )]
     MissingAnswer(String),

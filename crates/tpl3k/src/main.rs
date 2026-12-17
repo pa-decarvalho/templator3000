@@ -67,7 +67,7 @@ enum Command {
     },
     /// Remove a layer, then sync: its unchanged files are deleted, the changed ones kept
     Remove { name: String },
-    /// Change an answer, then sync: <layer>.<key>=<value> or vars.<key>=<value>
+    /// Change an answer, then sync: <layer>.<key>=<value> or shared.<key>=<value>
     Set { assignment: String },
     /// Bring the project in line with the manifest
     Sync {
@@ -223,20 +223,20 @@ fn run(cli: Cli) -> Result<u8> {
         Command::Set { assignment } => {
             let (target, value) = assignment
                 .split_once('=')
-                .ok_or_else(|| miette!("expected <layer>.<key>=<value> or vars.<key>=<value>"))?;
+                .ok_or_else(|| miette!("expected <layer>.<key>=<value> or shared.<key>=<value>"))?;
             let value = parse_value(value);
             edit_then_sync(manifest, git, |m| {
-                // A layer's name may hold dots: the layers are matched first, then `vars.`.
+                // A layer's name may hold dots: the layers are matched first, then `shared.`.
                 let layer = m.manifest().layers.iter().enumerate().find_map(|(i, l)| {
                     let key = target.strip_prefix(l.name())?.strip_prefix('.')?;
                     Some((i, key))
                 });
-                match (layer, target.strip_prefix("vars.")) {
+                match (layer, target.strip_prefix("shared.")) {
                     (Some((index, key)), _) => m.set_answer(index, key, &value),
-                    (None, Some(key)) => m.set_var(key, &value),
+                    (None, Some(key)) => m.set_shared(key, &value),
                     (None, None) => {
                         return Err(miette!(
-                            "no layer for {target:?}: <layer>.<key> or vars.<key>"
+                            "no layer for {target:?}: <layer>.<key> or shared.<key>"
                         ));
                     }
                 }
