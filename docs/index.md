@@ -28,7 +28,13 @@ shows it: [tpl3k-template-example](https://github.com/pa-decarvalho/tpl3k-templa
 | [mise](https://mise.jdx.dev) | `mise use -g github:pa-decarvalho/tpl3k` |
 | Cargo | `cargo install tpl3k` |
 | Python ([uv](https://docs.astral.sh/uv/), pipx, pip) | `uvx tpl3k`, or `pipx install tpl3k` |
-| A binary | download it from the [releases](https://github.com/pa-decarvalho/tpl3k/releases) (Linux, macOS, Windows) |
+| A binary | download it from the [releases](https://github.com/pa-decarvalho/tpl3k/releases) (Linux, Windows) |
+
+On macOS, no binary or wheel after 0.11.1 for now: GitHub often has no Mac
+to build them on ([#157](https://github.com/pa-decarvalho/tpl3k/issues/157)).
+There, `github:pa-decarvalho/tpl3k` has no newer binary, and `uvx`, pipx and
+pip stay on 0.11.1: use `cargo install tpl3k`, or `mise use -g cargo:tpl3k`.
+They come back with a solution, before 1.0.0.
 
 Then `tpl3k --version`.
 

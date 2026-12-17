@@ -1,6 +1,6 @@
 ---
-# Runs on pull requests: mise run test, on Linux and Windows, and on macOS too for Releasaurus'
-# release pull request: GitHub often has no macOS runner, and an ordinary one would wait (#133).
+# Runs on pull requests: mise run test, on Linux and Windows. Not on macOS: GitHub often has no
+# runner for it, and the maintainer runs the tests on a Mac before every pull request (#157).
 name: Test
 
 on:
@@ -20,10 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: >-
-          ${{ fromJSON(startsWith(github.head_ref, 'releasaurus-release-')
-          && '["ubuntu-latest", "windows-latest", "macos-latest"]'
-          || '["ubuntu-latest", "windows-latest"]') }}
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -37,7 +34,7 @@ jobs:
         env:
           MISE_TASK_RUN_AUTO_INSTALL: false # rust only
 
-  # The check the main branch requires: green only when every OS that ran is.
+  # The check the main branch requires: green only when every OS is.
   test:
     if: always()
     needs: os

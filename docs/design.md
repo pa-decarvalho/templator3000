@@ -344,7 +344,7 @@ The project is templator3000; its command, and the crate that holds it, is
 
 ### Distribution (#2)
 
-From the first release: binaries for Linux, macOS and Windows on the GitHub
+From the first release: binaries for Linux, macOS (paused: #157) and Windows on the GitHub
 releases, installed with mise (`github:pa-decarvalho/tpl3k`), the
 `tpl3k` crate on crates.io (which also holds the name), and wheels on PyPI.
 The work is in #11.
@@ -357,22 +357,32 @@ The work is in #11.
 - The binaries (`tpl3k-<target>.tar.gz`, `.zip` on Windows, each with its
   `.sha256`) are made by `mise run build` and uploaded by `mise run publish`.
   Linux binaries are static (musl), whatever the distribution's glibc.
-- Pull requests only lint and test, on Linux and Windows. The release one
-  also tests on macOS (#133): GitHub often has no macOS runner, no test has
-  failed there only, and Windows finds the bugs of case too. `test`, the
-  required check, waits for the systems that run. Rejected: Linux alone on
+  The Mac binaries and wheels are paused for now (#157): GitHub often has no
+  macOS runner, and a cancelled build stopped the whole publication (0.11.1
+  took three attempts). Their targets are commented out in `publish.yml`;
+  Macs use `cargo install tpl3k` or `mise use -g cargo:tpl3k`. They must be back before 1.0.0: with a
+  runner GitHub gives, or built on Linux with zig (cargo-zigbuild,
+  `maturin --zig`, tested in #157), which no longer starts the binary before
+  it is published.
+- Pull requests only lint and test, on Linux and Windows. Not on macOS
+  (#133, #157): GitHub often has no macOS runner, the maintainer runs
+  `mise run test` on a Mac before every pull request, no test has failed
+  there only, and Windows finds the bugs of case too. A macOS-only bug from
+  a contributor without a Mac shows at the maintainer's next test run.
+  `test`, the required check, waits for both. Rejected: Linux alone on
   ordinary pull requests, as a Windows bug would show only on the release
   one, among several merged changes.
-- The release pull request also builds for every platform (#131), so a build
+- The release pull request also builds for every platform (#131; not macOS
+  for now, #157), so a build
   that breaks is seen before the tag. It also builds the documentation site,
   like the binaries (`zensical:build`); the tag deploys that build (#150).
   `build`, a required check that runs on every pull request, is red when a
   build failed, green when they passed, or did not run on an ordinary pull
   request: auto-merge waits for them. The site is no longer checked on
-  ordinary pull requests. A job that got no runner, as on macOS, is run
-  again. Releasaurus updates the release pull request after every merge,
-  also for the commits it leaves out of the changelog. Rejected: building on
-  every pull request. Their tests compile the same code, but not the musl and
+  ordinary pull requests. A job that got no runner is run again. Releasaurus
+  updates the release pull request after every merge, also for the commits
+  it leaves out of the changelog. Rejected: building on every pull request.
+  Their tests compile the same code, but not the musl and
   ARM binaries, the release profile, the wheels and the archives: such a
   break, rare, is found on the release pull request.
 - crates.io refuses path-only dependencies: `tpl3k-core` is published
