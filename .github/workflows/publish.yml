@@ -72,8 +72,8 @@ jobs:
             wheels/
 
   # The documentation site (zensical.toml, docs/), deployed by pages.
-  site:
-    name: build site
+  zensical-build:
+    name: build zensical
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'releasaurus-release-')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -98,14 +98,14 @@ jobs:
   # ordinary pull request, so that auto-merge waits for them.
   build:
     if: always()
-    needs: [cargo-build, site]
+    needs: [cargo-build, zensical-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$CARGO" = "$EXPECTED" && test "$SITE" = "$EXPECTED"
+      - run: test "$CARGO" = "$EXPECTED" && test "$ZENSICAL" = "$EXPECTED"
         env:
           CARGO: ${{ needs.cargo-build.result }}
-          SITE: ${{ needs.site.result }}
+          ZENSICAL: ${{ needs.zensical-build.result }}
           EXPECTED: >-
             ${{ (github.event_name != 'pull_request'
             || startsWith(github.head_ref, 'releasaurus-release-'))
@@ -193,7 +193,7 @@ jobs:
   # rerun on an older tag puts that tag's site back.
   pages:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [site, cargo, pypi]
+    needs: [zensical-build, cargo, pypi]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
