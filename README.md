@@ -45,7 +45,7 @@ A template to look at or to start from: [tpl3k-template-example](https://github.
 On macOS, no binary or wheel for now: GitHub often has no Mac to build
 them on ([#157](https://github.com/pa-decarvalho/tpl3k/issues/157)). Use
 `cargo install tpl3k`, or `mise use -g cargo:tpl3k`; they come back with a
-solution.
+solution, before 1.0.0.
 
 Tab can complete the commands: see [Shell completion](https://pa-decarvalho.github.io/tpl3k/commands/#shell-completion).
 

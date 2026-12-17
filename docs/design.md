@@ -360,9 +360,10 @@ The work is in #11.
   The Mac binaries and wheels are paused for now (#157): GitHub often has no
   macOS runner, and a cancelled build stopped the whole publication (0.11.1
   took three attempts). Their targets are commented out in `publish.yml`;
-  Macs use `cargo install tpl3k`. They come back with a runner GitHub gives,
-  or built on Linux with zig (cargo-zigbuild, `maturin --zig`, tested in
-  #157), which no longer starts the binary before it is published.
+  Macs use `cargo install tpl3k`. They must be back before 1.0.0: with a
+  runner GitHub gives, or built on Linux with zig (cargo-zigbuild,
+  `maturin --zig`, tested in #157), which no longer starts the binary before
+  it is published.
 - Pull requests only lint and test, on Linux and Windows. Not on macOS
   (#133, #157): GitHub often has no macOS runner, the maintainer runs
   `mise run test` on a Mac before every pull request, no test has failed
