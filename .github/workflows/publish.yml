@@ -120,7 +120,7 @@ jobs:
   # repository, and no crate build script runs here.
   github:
     if: github.event_name != 'pull_request'
-    needs: cargo-build
+    needs: build # both builds, or nothing is published
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -145,7 +145,7 @@ jobs:
   # After github: no crate on crates.io (permanent) for a release without its binaries.
   cargo:
     if: github.event_name != 'pull_request'
-    needs: [cargo-build, github]
+    needs: github # build comes through github
     runs-on: ubuntu-latest
     # Required by the crates' trusted publishers: a token for crates.io only from this job.
     environment: crates-io
@@ -170,7 +170,7 @@ jobs:
 
   pypi:
     if: github.event_name != 'pull_request'
-    needs: cargo-build
+    needs: build
     runs-on: ubuntu-latest
     # Required by PyPI's trusted publisher: a token for PyPI only from this job, not from
     # cargo's, where the crates' build scripts run.
@@ -198,7 +198,7 @@ jobs:
   # rerun on an older tag puts that tag's site back.
   pages:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [zensical-build, cargo, pypi]
+    needs: [cargo, pypi]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
