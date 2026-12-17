@@ -419,8 +419,6 @@ fn render_path(
     Ok(Some(path))
 }
 
-/// No loader (templates cannot read other files) and no access to the environment: the
-/// engine sees the answers only. Undefined variables are errors, not empty strings.
 /// `env`, with the template's includes: `{% include %}` and `{% import %}` find only them, by
 /// their path in `.tpl3k/includes/`, from memory. No other file can be read: not the disk,
 /// not the user's files, not the template's own `template/`.
@@ -433,6 +431,8 @@ fn env_for(spec: &TemplateSpec) -> Environment<'static> {
     env
 }
 
+/// No loader (only `env_for` adds the template's includes) and no access to the environment:
+/// the engine sees the answers only. Undefined variables are errors, not empty strings.
 fn env() -> Environment<'static> {
     let mut env = Environment::new();
     env.set_undefined_behavior(UndefinedBehavior::Strict);

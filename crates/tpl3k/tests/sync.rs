@@ -546,6 +546,8 @@ fn a_file_includes_and_imports_the_template_parts() {
     fs::write(tpl.join(".tpl3k/includes/jobs.j2"), macros).unwrap();
     let ci = "{% import \"jobs.j2\" as j %}jobs:\n{{ j.job(\"test\") }}{{ j.job(\"lint\") }}";
     fs::write(tpl.join("template/ci.yml.j2"), ci).unwrap();
+    // Not text: left out, never an error.
+    fs::write(tpl.join(".tpl3k/includes/.DS_Store"), [0xff, 0xfe, 0]).unwrap();
     fs::write(
         project.join(".tpl3k/project.toml"),
         "[[layers]]\nsrc = \"../tpl\"\n",
@@ -559,4 +561,34 @@ fn a_file_includes_and_imports_the_template_parts() {
     );
     // Never generated themselves.
     assert!(!project.join("jobs").exists() && !project.join("ci").exists());
+}
+
+/// A `.tpl3k` that is a link would read the parts from elsewhere.
+#[cfg(unix)]
+#[test]
+fn a_template_whose_tpl3k_is_a_link_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tpl, project, elsewhere) = (
+        dir.path().join("tpl"),
+        dir.path().join("project"),
+        dir.path().join("elsewhere"),
+    );
+    fs::create_dir_all(tpl.join("template")).unwrap();
+    fs::create_dir_all(elsewhere.join("includes")).unwrap();
+    fs::create_dir_all(project.join(".tpl3k")).unwrap();
+    fs::write(
+        elsewhere.join("template.toml"),
+        "[template]\nname = \"t\"\n",
+    )
+    .unwrap();
+    fs::write(elsewhere.join("includes/secret"), "secret").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, tpl.join(".tpl3k")).unwrap();
+    fs::write(tpl.join("template/a.j2"), "{% include \"secret\" %}").unwrap();
+    fs::write(
+        project.join(".tpl3k/project.toml"),
+        "[[layers]]\nsrc = \"../tpl\"\n",
+    )
+    .unwrap();
+    tpl3k_code(&project, &["sync"], 1);
+    assert!(!project.join("a").exists());
 }

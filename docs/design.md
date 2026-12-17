@@ -231,7 +231,9 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   memory with the rest of the template, from the same commit. The loader is a
   lookup in that map: no disk, so no user file, no `..` or absolute path, not
   the template's own `template/`; a part that includes itself is an error
-  (MiniJinja's depth limit). The parts are never generated. No auto-escape:
+  (MiniJinja's depth limit). A `.tpl3k` or `.tpl3k/includes` that is a
+  link is refused, from Git or a folder: it would read elsewhere. A file that
+  is not UTF-8 (a `.DS_Store`) is left out. The parts are never generated. No auto-escape:
   MiniJinja would quote what an included `.yml` or `.json` prints, by its
   name.
 - A rendered path is relative, `/` separated, without `.`, `..`, empty parts

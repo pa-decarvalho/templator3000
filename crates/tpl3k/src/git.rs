@@ -149,7 +149,8 @@ impl Repo {
             if path == model::TEMPLATE || model::is_part(path) {
                 specs.push((path, id, mode));
             }
-            if path.starts_with(&include_prefix) {
+            // The folder itself listed: a link or a submodule, refused by `only_plain`.
+            if path.starts_with(&include_prefix) || path == model::INCLUDES {
                 includes.push((path, id, mode));
             }
             listed.push((path, id, mode));
@@ -167,12 +168,15 @@ impl Repo {
             .ok_or_else(|| miette!("{}: no {} at {commit}", self.shown, model::TEMPLATE))?;
         let mut spec = TemplateSpec::parse_with(&main, texts)?;
         self.only_plain(&includes)?;
-        let ids: Vec<&str> = includes.iter().map(|(_, id, _)| *id).collect();
-        for ((path, _, _), text) in includes.iter().zip(self.blobs(&ids)?) {
-            let text = String::from_utf8(text)
-                .map_err(|_| miette!("{}: {path} is not UTF-8", self.shown))?;
-            spec.includes
-                .insert(path[include_prefix.len()..].to_owned(), text);
+        if !includes.is_empty() {
+            let ids: Vec<&str> = includes.iter().map(|(_, id, _)| *id).collect();
+            for ((path, _, _), text) in includes.iter().zip(self.blobs(&ids)?) {
+                // Not text, as a `.DS_Store`: no part.
+                if let Ok(text) = String::from_utf8(text) {
+                    spec.includes
+                        .insert(path[include_prefix.len()..].to_owned(), text);
+                }
+            }
         }
         let prefix = format!("{}/", spec.template.folder);
         listed.retain(|(path, _, _)| path.starts_with(&prefix));

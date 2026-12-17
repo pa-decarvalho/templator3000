@@ -36,6 +36,7 @@ pub fn not_a_folder(path: &str) -> miette::Report {
 fn parts(src: &Path) -> Result<BTreeMap<String, String>> {
     let mut parts = BTreeMap::new();
     let dir = src.join(model::PARTS);
+    no_link(src)?;
     let cannot_read = |path: &Path| format!("cannot read {}", path.display());
     // Not followed: Git would not read a link, and one that leads nowhere is not "no folder".
     match fs::symlink_metadata(&dir) {
@@ -65,6 +66,7 @@ fn parts(src: &Path) -> Result<BTreeMap<String, String>> {
 /// The files of `.tpl3k/includes/`, by path in it.
 fn includes(src: &Path) -> Result<BTreeMap<String, String>> {
     let dir = src.join(model::INCLUDES);
+    no_link(src)?;
     // Not followed: Git would not read a link.
     match fs::symlink_metadata(&dir) {
         Ok(kind) if kind.is_dir() => {}
@@ -78,13 +80,20 @@ fn includes(src: &Path) -> Result<BTreeMap<String, String>> {
     }
     let mut tree = Tree::new();
     walk(&dir, &dir, &mut tree).wrap_err_with(|| format!("cannot read {}", dir.display()))?;
-    tree.into_iter()
-        .map(|(path, entry)| {
-            let text = String::from_utf8(entry.content)
-                .map_err(|_| miette!("{}/{path}: not UTF-8", dir.display()))?;
-            Ok((path, text))
-        })
-        .collect()
+    // Not text, as a `.DS_Store`: no part.
+    Ok(tree
+        .into_iter()
+        .filter_map(|(path, entry)| Some((path, String::from_utf8(entry.content).ok()?)))
+        .collect())
+}
+
+/// Refuses a `.tpl3k` that is a link: what is under it would be read from elsewhere.
+fn no_link(src: &Path) -> Result<()> {
+    let dir = src.join(".tpl3k");
+    match fs::symlink_metadata(&dir) {
+        Ok(kind) if kind.is_symlink() => Err(not_a_folder(&dir.display().to_string())),
+        _ => Ok(()),
+    }
 }
 
 /// An error, never an empty template: a sync would delete the project's files.
