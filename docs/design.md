@@ -364,8 +364,12 @@ The work is in #11.
   ordinary pull requests, as a Windows bug would show only on the release
   one, among several merged changes.
 - The release pull request also builds for every platform (#131), so a build
-  that breaks is seen before the tag. It is not a required check: a job that got no runner, as
-  on macOS, is run again. Releasaurus updates it after every merge,
+  that breaks is seen before the tag, and the documentation site, built like
+  the binaries (`zensical:build`) and deployed from that build on the tag
+  (#150). `build`, a required check that runs on every pull request, is red
+  when a build failed or was cancelled, green when they passed or did not
+  run: auto-merge waits for them. A job that got no runner, as on macOS, is
+  run again. The site is no longer checked on ordinary pull requests. Releasaurus updates it after every merge,
   also for the commits it leaves out of the changelog. Rejected: building on
   every pull request. Their tests compile the same code, but not the musl and
   ARM binaries, the release profile, the wheels and the archives: such a
