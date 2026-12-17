@@ -27,8 +27,11 @@ Look at the plan, then apply it:
 
 ```console
 $ tpl3k sync --dry-run
-$ tpl3k sync
+$ tpl3k --trust sync
 ```
+
+`--trust`: the example template runs `git init` after the first sync (in a Git
+repository, it changes nothing). See [Trust](templates.md#trust).
 
 ## What happens to your files
 

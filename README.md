@@ -56,9 +56,15 @@ Generate a project from a template on GitHub; `tpl3k` asks the template's
 questions:
 
 ```console
-$ tpl3k init https://github.com/pa-decarvalho/tpl3k-template-example --project my-app
+$ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example --project my-app
 $ cd my-app
 ```
+
+`--trust`: this template runs commands, `git init` after the first sync and
+a migration at some upgrades. tpl3k runs a template's commands only when you
+trust it: `--trust` for one command, or its source in `trusted_sources` of
+`~/.config/tpl3k/config.toml` for good. Without it, tpl3k shows the commands
+and writes nothing. See [Trust](https://pa-decarvalho.github.io/tpl3k/templates/#trust).
 
 Commit everything, `.tpl3k/` included: `project.toml` says which template
 and which answers, `project.lock` what was generated from it.
@@ -77,7 +83,7 @@ Later, when the template has a new release:
 
 ```console
 $ tpl3k outdated     # which templates have a newer version
-$ tpl3k upgrade      # raise the version within the range, then sync
+$ tpl3k --trust upgrade   # raise the version within the range, then sync
 $ tpl3k status       # each generated file: unchanged, changed, deleted or in conflict
 ```
 
