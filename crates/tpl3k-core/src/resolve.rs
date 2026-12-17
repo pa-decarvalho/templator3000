@@ -264,7 +264,7 @@ default = ["a"]
             Err(Error::InvalidTemplate(_))
         ));
         let both =
-            "[template]\nname = \"t\"\n[questions.x]\ntype = \"string\"\n[computed]\nx = \"y\"\n";
+            "[template]\nname = \"t\"\n[questions.x]\ntype = \"string\"\n[variables]\nx = \"y\"\n";
         assert!(matches!(
             TemplateSpec::parse(both),
             Err(Error::InvalidTemplate(_))

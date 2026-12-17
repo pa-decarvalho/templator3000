@@ -82,7 +82,7 @@ type = "choice"
 choices = ["3.11", "3.12", "3.13"]
 default = "3.12"
 
-[computed]                 # never asked, in order, may use earlier values
+[variables]                # never asked, in order, may use earlier values
 package_name = "{{ project_name | replace('-', '_') }}"
 
 [exports]                  # read by the later layers as layers.python.package_name
@@ -92,7 +92,7 @@ package_name = "{{ package_name }}"
 when = "{{ use_click }}"   # rendered only when this gives true (else false)
 ```
 
-- Exports (#71): rendered after `[computed]`, they are in the context of
+- Exports (#71): rendered after `[variables]`, they are in the context of
   the layers after this one as `layers.<name>.<key>`; a missing or later
   layer is an undefined value, so a render error before any write.
   `layers` is reserved. The lock keeps each layer's exports, so that a base
@@ -113,15 +113,22 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   `template.d/` (#134): what a newer tpl3k added is not an unknown name for
   an older one, which says the version it needs. Without it, the error on an
   unknown name says both causes: a typo, or a newer feature.
+- `[variables]` (#141): the values a template never asks, any TOML value;
+  a text in it, also inside a list or a table, is rendered with the answers
+  and the variables before it. It replaced `[computed]`, which took only
+  texts (`port = 8080` was an error); `[computed]` is refused with the new
+  name, as the project is in alpha. Rejected: a second table next to
+  `[computed]` (two tables for nearly the same thing), and `[computed]`
+  taking any value (a wrong name for a plain value).
 - `[[checks]]` (#122): answers that cannot go together, each with a `when`
-  and an `error`, rendered after `[computed]` and before any write. All the
+  and an `error`, rendered after `[variables]` and before any write. All the
   errors of a layer are shown at once; the questions just asked are asked
   again. A check says what is wrong (`when` true: refused), so that `when`
   means "applies" here too. Only the manifest's answers are checked, not a
   base rendered again from the lock: after `sync --layer`, it can pair the
   new exports of a layer with the old answers of another.
-- A text that is only `{{ expr }}` (a computed value, a `when`) is evaluated
-  as an expression and keeps its type: a computed `false` stays false. Any
+- A text that is only `{{ expr }}` (a variable, a `when`) is evaluated
+  as an expression and keeps its type: a variable's `false` stays false. Any
   other text renders to a string. `when` must give true or false, and each
   `[files]` key must name a file, or be a glob that can match one.
 - A glob in a template's `[files]` (#124) matches the generated path, as in

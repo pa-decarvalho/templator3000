@@ -2,7 +2,7 @@
 
 A template is a Git repository (or a folder) with:
 
-- `.tpl3k/template.toml`: its name, its questions, its computed values and
+- `.tpl3k/template.toml`: its name, its questions, its variables and
   its per-file rules, in [several files](#several-files) for a large one;
 - `template/`: what it generates, as it will be in the project. The rest of
   the repository (its README, its CI) stays out of the projects.
@@ -33,7 +33,8 @@ default = "3.12"
 type = "bool"
 default = false
 
-[computed]                 # never asked, in order, may use earlier values
+[variables]                # never asked, in order, may use earlier values
+port = 8080                # any TOML value; a text may hold {{ }}, also in a list
 package_name = "{{ project_name | replace('-', '_') }}"
 
 [exports]                  # read by the layers after this one: layers.python.package_name
@@ -60,7 +61,7 @@ strategy = "create-only"
 
 They hold the same tables as `template.toml`, but `[template]`, which stays
 there. They are read after it, in alphabetical order, as if they were one
-file: a `[computed]` value can use those before it, and the last of the
+file: a `[variables]` value can use those before it, and the last of the
 `[files]` rules that match wins. The same question, value or rule in two
 files is an error. Only the `.toml` files directly in the folder are read.
 
@@ -117,7 +118,7 @@ when = "{{ 'zizmor' in tools and ci != 'github' }}"
 error = "zizmor needs ci = \"github\", not {{ ci }}"
 ```
 
-Both can use the answers, the `[computed]` values and the earlier layers'
+Both can use the answers, the `[variables]` and the earlier layers'
 exports. All the errors of a template are shown together, and the questions
 asked in the terminal are asked again. The template's own defaults are
 checked only then, not when it loads: try it with them. A `tpl3k` too old to
@@ -132,9 +133,9 @@ A project can stack templates. A question of the same name in several of
 them gets one answer from the project's `[vars]`. A value one template
 gives the others goes in its `[exports]`: the templates after it in the
 project's manifest read it as `layers.<name>.<key>`, in files, paths,
-`[computed]` and `when`. Reading a layer that is not before this one is an
+`[variables]` and `when`. Reading a layer that is not before this one is an
 error, before anything is written. `layers` is reserved: no question or
-computed value takes that name. A layer name with a `-` is read with
+variable takes that name. A layer name with a `-` is read with
 brackets: `layers["python-template"].package_name`. `tpl3k render` renders
 one template alone: a template that reads `layers` is tried in a project.
 A full example: [Several templates](several-templates.md).
@@ -210,7 +211,10 @@ end in the next.
 
 The engine is sandboxed: no `include` of other files, no environment
 variables, and an undefined variable is an error. A value that is only
-`{{ expr }}` keeps its type: a computed `false` stays false.
+`{{ expr }}` keeps its type: a variable's `false` stays false.
+
+`[variables]` replaces `[computed]`, which accepted only texts: a template
+that still has `[computed]` is refused, with the new name.
 
 ## Try it
 

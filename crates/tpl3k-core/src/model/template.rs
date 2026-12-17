@@ -17,14 +17,15 @@ pub struct TemplateSpec {
     /// In declaration order: the order of the questions.
     #[serde(default)]
     pub questions: IndexMap<String, Question>,
-    /// Values computed from the answers, never asked, in declaration order.
+    /// Values never asked, in declaration order: a text may use the answers and the values
+    /// before it.
     #[serde(default)]
-    pub computed: IndexMap<String, String>,
+    pub variables: IndexMap<String, toml::Value>,
     /// What the answers must not be together.
     #[serde(default)]
     pub checks: Vec<Check>,
     /// Values the layers after this one read as `layers.<name>.<key>`, rendered after
-    /// `[computed]`.
+    /// `[variables]`.
     #[serde(default)]
     pub exports: IndexMap<String, String>,
     /// In declaration order, keyed by source path in `template/`, without `.j2`, or by a glob
@@ -47,7 +48,7 @@ struct Part {
     #[serde(default)]
     questions: IndexMap<String, Question>,
     #[serde(default)]
-    computed: IndexMap<String, String>,
+    variables: IndexMap<String, toml::Value>,
     #[serde(default)]
     checks: Vec<Check>,
     #[serde(default)]
@@ -108,7 +109,7 @@ pub enum QuestionType {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Check {
-    /// Rendered, after `[computed]`: the answers are refused when it gives `true`.
+    /// Rendered, after `[variables]`: the answers are refused when it gives `true`.
     pub when: String,
     /// Rendered: what to tell the user.
     pub error: String,
@@ -295,20 +296,20 @@ impl TemplateSpec {
             let at = &check.at;
             return Err(Error::InvalidTemplate(format!("{at} has an empty `error`")));
         }
-        if spec.questions.contains_key("layers") || spec.computed.contains_key("layers") {
+        if spec.questions.contains_key("layers") || spec.variables.contains_key("layers") {
             return Err(Error::InvalidTemplate(
                 "\"layers\" is reserved for the earlier layers' exports".to_owned(),
             ));
         }
         if let Some(name) = spec
-            .computed
+            .variables
             .keys()
             .find(|k| spec.questions.contains_key(*k))
         {
             return Err(Error::InvalidTemplate(format!(
-                "{name:?} is both a question, in {}, and computed, in {}",
+                "{name:?} is both a question, in {}, and a variable, in {}",
                 file("questions", name),
-                file("computed", name)
+                file("variables", name)
             )));
         }
         Ok(spec)
@@ -366,7 +367,13 @@ impl TemplateSpec {
                 &path,
                 from,
             )?;
-            add("computed", &mut self.computed, part.computed, &path, from)?;
+            add(
+                "variables",
+                &mut self.variables,
+                part.variables,
+                &path,
+                from,
+            )?;
             add("exports", &mut self.exports, part.exports, &path, from)?;
             add("files", &mut self.files, part.files, &path, from)?;
             name_checks(&mut part.checks, &path);
@@ -378,6 +385,9 @@ impl TemplateSpec {
 
 /// A name this tpl3k does not know: it cannot tell a typo from a newer feature.
 fn unknown_help(error: &toml::de::Error) -> Option<&'static str> {
+    if error.message().starts_with("unknown field `computed`") {
+        return Some("[computed] is now [variables]");
+    }
     error.message().starts_with("unknown ").then_some(concat!(
         "a typo, or the template needs a newer tpl3k: this is ",
         env!("CARGO_PKG_VERSION")
@@ -412,6 +422,9 @@ mod tests {
         assert!(help("", "[future]\n").is_some());
         let moved = help("", "[template]\nname = \"t\"\n").unwrap();
         assert!(moved.contains("template.toml"));
+        let renamed = help("[computed]\nx = \"1\"\n", "").unwrap();
+        assert_eq!(renamed, "[computed] is now [variables]");
+        assert_eq!(help("", "[computed]\n"), Some(renamed));
         assert!(help("[questions.x]\ntype = 1\n", "").is_none());
         assert!(help("not toml", "").is_none());
     }
@@ -420,7 +433,7 @@ mod tests {
     fn parts_complete_the_template() {
         let parse = |parts: &[(&str, &str)]| {
             let main = "[template]\nname = \"t\"\n[questions.ci]\ntype = \"string\"\n\
-                        [computed]\nz = \"1\"\n[files.\"*\"]\nstrategy = \"merge\"\n\
+                        [variables]\nz = \"1\"\n[files.\"*\"]\nstrategy = \"merge\"\n\
                         [[checks]]\nwhen = \"a\"\nerror = \"a\"\n";
             let parts = parts
                 .iter()
@@ -429,14 +442,14 @@ mod tests {
         };
         let part = |q: &str| {
             format!(
-                "[questions.{q}]\ntype = \"string\"\n[computed]\nc{q} = \"1\"\n[exports]\ne{q} = \"1\"\n\
+                "[questions.{q}]\ntype = \"string\"\n[variables]\nc{q} = \"1\"\n[exports]\ne{q} = \"1\"\n\
                  [files.{q}]\nstrategy = \"overwrite\"\n[[checks]]\nwhen = \"a\"\nerror = \"{q}\"\n"
             )
         };
         // In alphabetical order, after template.toml.
         let spec = parse(&[("b.toml", &part("a")), ("a.toml", &part("b"))]).unwrap();
         assert!(spec.questions.keys().eq(["ci", "b", "a"]));
-        assert!(spec.computed.keys().eq(["z", "cb", "ca"]));
+        assert!(spec.variables.keys().eq(["z", "cb", "ca"]));
         assert!(spec.exports.keys().eq(["eb", "ea"]));
         assert!(spec.files.keys().eq(["*", "b", "a"]));
         assert_eq!(
@@ -467,8 +480,8 @@ mod tests {
         }
 
         assert_eq!(
-            err(&[("a.toml", "[computed]\nci = \"1\"\n")]),
-            "invalid template: \"ci\" is both a question, in .tpl3k/template.toml, and computed, \
+            err(&[("a.toml", "[variables]\nci = \"1\"\n")]),
+            "invalid template: \"ci\" is both a question, in .tpl3k/template.toml, and a variable, \
              in .tpl3k/template.d/a.toml"
         );
         let e = err(&[("a.toml", "[questions.x]\ntype = \"choice\"\n")]);
