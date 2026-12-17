@@ -304,7 +304,7 @@ when = "{{ use_uv }}"  # optional, rendered with the answers
 - `on = "sync"`, the default: after each sync that writes, merges, moves or
   deletes a file of the layer, the first one included. A sync that changes
   nothing runs none. `on = "generate"`: only at the layer's first sync
-  (`init`, `add`).
+  (`init`, `add`, or a new `src`).
 - In their order, layer by layer, after the migrations' `after` commands; in
   the same shell, with `TPL3K_LAYER` and `TPL3K_FIRST` (`true` at the first
   sync).

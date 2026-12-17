@@ -81,7 +81,10 @@ the freedom of a command was preferred.
   same shell, trust, dry run, conflict and failure rules; `TPL3K_LAYER` and
   `TPL3K_FIRST` in their environment.
 - Trust is checked once the plan says which hooks run: a sync that runs none
-  needs none.
+  needs none. When migrations run, every hook that may run is checked first
+  with them: no refusal once a `before` command changed the project.
+- The first sync of a layer, or of another template under its name (its
+  `src` changed): `on = "generate"` hooks run, `TPL3K_FIRST` is `true`.
 
 ## Code
 
