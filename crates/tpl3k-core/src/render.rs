@@ -188,6 +188,39 @@ pub fn migrations(
         .collect()
 }
 
+/// The commands of a layer's hooks, rendered, in order: those whose `when` gives `true`, and
+/// `on = "generate"` ones only at its `first` sync. Run when the sync wrote its files.
+pub fn hooks(
+    spec: &TemplateSpec,
+    answers: &toml::Table,
+    layers: &toml::Table,
+    first: bool,
+) -> Result<Vec<String>, Error> {
+    if spec.hooks.is_empty() {
+        return Ok(Vec::new());
+    }
+    let env = env();
+    let ctx = context(&env, spec, answers, layers)?;
+    let mut commands = Vec::new();
+    for (i, hook) in spec.hooks.iter().enumerate() {
+        let at = format!("hooks[{i}]");
+        if hook.on == crate::model::HookOn::Generate && !first {
+            continue;
+        }
+        if let Some(when) = &hook.when
+            && !is_true(eval(&env, when, &ctx, &at)?, &at)?
+        {
+            continue;
+        }
+        let command = render_str(&env, &hook.command, &ctx, &at)?;
+        // An `{% if %}` that gives nothing: no command.
+        if !command.trim().is_empty() {
+            commands.push(command.trim().to_owned());
+        }
+    }
+    Ok(commands)
+}
+
 /// A question's `when`, with the answers before it.
 pub(crate) fn condition(text: &str, answers: &toml::Table, at: &str) -> Result<bool, Error> {
     is_true(eval(&env(), text, answers, at)?, at)
@@ -480,6 +513,29 @@ mod tests {
     /// A first layer: no earlier exports.
     fn render(spec: &TemplateSpec, files: &Tree, answers: &toml::Table) -> Result<Tree, Error> {
         super::render(spec, files, answers, &toml::Table::new()).map(|(tree, _)| tree)
+    }
+
+    #[test]
+    fn hooks_by_when_and_on() {
+        let spec = TemplateSpec::parse(
+            "[template]\nname = \"t\"\n[variables]\ntool = \"uv\"\n\
+             [[hooks]]\ncommand = \"git init\"\non = \"generate\"\n\
+             [[hooks]]\ncommand = \"{{ tool }} sync\"\nwhen = \"{{ docs }}\"\n\
+             [[hooks]]\ncommand = \"{% if docs %}mkdocs build{% endif %}\"\n",
+        )
+        .unwrap();
+        let none = toml::Table::new();
+        let with = |docs: bool, first| {
+            let answers: toml::Table = [("docs".to_owned(), docs.into())].into_iter().collect();
+            hooks(&spec, &answers, &none, first).unwrap()
+        };
+        assert_eq!(with(true, true), ["git init", "uv sync", "mkdocs build"]);
+        assert_eq!(with(true, false), ["uv sync", "mkdocs build"]);
+        assert!(with(false, false).is_empty());
+        let bad = "[template]\nname = \"t\"\n[[hooks]]\ncommand = \"{{ x\"\n";
+        assert!(TemplateSpec::parse(bad).is_err());
+        let bad = "[template]\nname = \"t\"\n[[hooks]]\ncommand = \"x\"\non = \"never\"\n";
+        assert!(TemplateSpec::parse(bad).is_err());
     }
 
     #[test]

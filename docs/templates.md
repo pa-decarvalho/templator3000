@@ -282,8 +282,43 @@ after = ["uv run scripts/migrate_config.py"]                # after
 - A command that renders to nothing, as a false `{% if %}`, does not run.
 - `sync --dry-run` lists them; `diff` and `check` run nothing.
 
-They run the template's code on the user's machine: only for a source the
-user trusts, `--trust` or `trusted_sources` in `~/.config/tpl3k/config.toml`
+They run only for a source the user trusts: see [Trust](#trust).
+
+A `tpl3k` older than migrations refuses the template with "unknown field
+`migrations`": set `min_tool_version` to the release you write it with.
+
+### Hooks
+
+Commands run after a sync that wrote the layer's files, as Copier's tasks:
+
+```toml
+[[hooks]]
+command = "git init"
+on = "generate"        # only the first time the layer is generated
+
+[[hooks]]
+command = "uv sync"
+when = "{{ use_uv }}"  # optional, rendered with the answers
+```
+
+- `on = "sync"`, the default: after each sync that writes, merges, moves or
+  deletes a file of the layer, the first one included. A sync that changes
+  nothing runs none. `on = "generate"`: only at the layer's first sync
+  (`init`, `add`).
+- In their order, layer by layer, after the migrations' `after` commands; in
+  the same shell, with `TPL3K_LAYER` and `TPL3K_FIRST` (`true` at the first
+  sync).
+- A hook that fails stops the sync: the files and the lock are written, and
+  tpl3k lists the commands left to run by hand. With conflicts, none runs:
+  tpl3k lists them. `sync --dry-run` lists them; `diff` and `check` run none.
+
+A `tpl3k` older than hooks refuses the template with "unknown field
+`hooks`": set `min_tool_version` to the release you write it with.
+
+### Trust
+
+Migrations and hooks run the template's code on the user's machine: only for
+a source the user trusts, `--trust` or `trusted_sources` in `~/.config/tpl3k/config.toml`
 (`$XDG_CONFIG_HOME/tpl3k/config.toml` when set), each a prefix of the
 manifest's `src` (a `git+` in front is left out on both sides; a `src` with
 `..` or `.` in its path is never trusted by the list):
@@ -293,6 +328,3 @@ trusted_sources = ["https://github.com/my-org/"]   # end with "/": not my-org-ev
 ```
 
 Else the sync stops before writing anything, and shows the commands.
-
-A `tpl3k` older than migrations refuses the template with "unknown field
-`migrations`": set `min_tool_version` to the release you write it with.

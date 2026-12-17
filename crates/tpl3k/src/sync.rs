@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use miette::{IntoDiagnostic, Result, WrapErr, bail};
 use tpl3k_core::model::{Lock, LockLayer, ManifestFile, Tree};
 use tpl3k_core::plan::{self, Action, Inputs, Plan, Target};
-use tpl3k_core::render::Steps;
 use tpl3k_core::{Error, render, resolve};
 
 use crate::git::{Git, is_git};
@@ -27,8 +26,10 @@ pub struct Prepared {
     /// The project's files that the plan looks at.
     pub local: BTreeMap<String, Vec<u8>>,
     pub plan: Plan,
-    /// The migrations of the layers whose version changes.
-    pub migrations: Vec<Due>,
+    /// The migrations' `before` commands: run by `prepare` when asked, else only listed.
+    pub before: Vec<Run>,
+    /// The migrations' `after` commands, then the hooks: run once the files are written.
+    pub after: Vec<Run>,
 }
 
 /// Set once a sync changed the project, a migration's command or a written file: a command
@@ -36,13 +37,14 @@ pub struct Prepared {
 // ponytail: one flag for the process, which runs one command.
 pub static CHANGED: AtomicBool = AtomicBool::new(false);
 
-/// A layer's migrations, from its locked release to the new one.
-pub struct Due {
+/// A command a template runs: a migration's or a hook.
+pub struct Run {
     pub layer: String,
     pub src: String,
-    pub from: String,
-    pub to: String,
-    pub steps: Vec<Steps>,
+    /// What it is, for the messages: `migration 2.0.0, before`, `hook`.
+    pub what: String,
+    pub command: String,
+    pub env: Vec<(&'static str, String)>,
 }
 
 impl Prepared {
@@ -142,7 +144,7 @@ pub fn prepare(
     }
     // Every layer is rendered, even with `only`: a collision with another one is found.
     let mut rendered = Vec::new();
-    let mut migrations = Vec::new();
+    let (mut before, mut after, mut hooks) = (Vec::new(), Vec::new(), Vec::new());
     // The exports of the layers rendered so far, by name.
     let mut exported = toml::Table::new();
     for layer in layers {
@@ -200,20 +202,47 @@ pub fn prepare(
             }
         };
         let (tree, exports) = render::render(&spec, &files, &answers, &exported)?;
-        // `sync --layer`: the other layers stay as locked, their migrations wait.
+        // `sync --layer`: the other layers stay as locked, their commands wait.
         let synced = only.is_none_or(|n| n == layer.name());
+        let run = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
+            layer: layer.name().to_owned(),
+            src: layer.src.clone(),
+            what,
+            command: command.clone(),
+            env,
+        };
         if let Some(l) = locked.filter(|l| synced && l.src == layer.src) {
             let (from, to) = (l.resolved_version.as_deref(), version.as_deref());
-            let steps = render::migrations(&spec, from, to, &answers, &exported)?;
-            if !steps.is_empty() {
-                migrations.push(Due {
-                    layer: layer.name().to_owned(),
-                    src: layer.src.clone(),
-                    from: from.unwrap_or_default().to_owned(),
-                    to: to.unwrap_or_default().to_owned(),
-                    steps,
-                });
+            let env = vec![
+                ("TPL3K_VERSION_FROM", from.unwrap_or_default().to_owned()),
+                ("TPL3K_VERSION_TO", to.unwrap_or_default().to_owned()),
+            ];
+            for step in render::migrations(&spec, from, to, &answers, &exported)? {
+                let what = |stage| format!("migration {}, {stage}", step.version);
+                before.extend(
+                    step.before
+                        .iter()
+                        .map(|c| run(what("before"), c, env.clone())),
+                );
+                after.extend(
+                    step.after
+                        .iter()
+                        .map(|c| run(what("after"), c, env.clone())),
+                );
             }
+        }
+        if synced {
+            let first = locked.is_none();
+            let env = vec![
+                ("TPL3K_LAYER", layer.name().to_owned()),
+                ("TPL3K_FIRST", first.to_string()),
+            ];
+            let commands = render::hooks(&spec, &answers, &exported, first)?;
+            let runs: Vec<_> = commands
+                .iter()
+                .map(|c| run("hook".into(), c, env.clone()))
+                .collect();
+            hooks.push((layer.name().to_owned(), first, runs));
         }
         // `sync --layer`: a layer not synced keeps its locked exports, so the later layers
         // are rendered with what the lock says.
@@ -241,20 +270,18 @@ pub fn prepare(
             tree,
         })
         .collect();
-    if run && !migrations.is_empty() {
-        trust(&migrations, git.trust)?;
+    if run && !(before.is_empty() && after.is_empty()) {
+        trust(before.iter().chain(&after), git.trust)?;
+    }
+    if run && !before.is_empty() {
         let paths = plan::paths(&targets, &old);
-        let before = read_local(&root, paths.clone())?;
+        let was = read_local(&root, paths.clone())?;
         CHANGED.store(true, Ordering::Relaxed);
-        for due in &migrations {
-            for step in &due.steps {
-                for command in &step.before {
-                    run_command(&root, due, command)?;
-                }
-            }
+        for command in &before {
+            run_command(&root, command)?;
         }
-        let after = read_local(&root, paths)?;
-        plan::follow_moves(&mut old, &targets, &before, &after);
+        let now = read_local(&root, paths)?;
+        plan::follow_moves(&mut old, &targets, &was, &now);
     }
     let local = read_local(&root, plan::paths(&targets, &old))?;
     // The cache only gives bases: without it, files changed on both sides are conflicts.
@@ -344,6 +371,17 @@ pub fn prepare(
         layer: only,
     };
     let plan = plan::plan(targets, &manifest.manifest().files, &old, inputs)?;
+    // The hooks of the layers the sync writes, or generates the first time.
+    let changed = changed_layers(&plan, &old);
+    let hooks: Vec<_> = hooks
+        .into_iter()
+        .filter(|(name, first, _)| *first || changed.contains(name))
+        .flat_map(|(_, _, runs)| runs)
+        .collect();
+    if run && !hooks.is_empty() {
+        trust(hooks.iter(), git.trust)?;
+    }
+    after.extend(hooks);
     for action in &plan.actions {
         // The same content as the local file: a broken marker, nothing merged.
         if let Action::Conflict { path, content, .. } | Action::Merge { path, content, .. } = action
@@ -368,45 +406,70 @@ pub fn prepare(
         rendered,
         local,
         plan,
-        migrations,
+        before,
+        after,
     })
 }
 
-/// Refuses, before anything runs, the migrations of a template not trusted.
-fn trust(migrations: &[Due], flag: bool) -> Result<()> {
+/// The layers whose files the plan changes.
+fn changed_layers(plan: &Plan, old: &Lock) -> std::collections::BTreeSet<String> {
+    let owners = |path: &str| {
+        let file = plan
+            .lock
+            .files
+            .get(path)
+            .or_else(|| old.files.get(plan.moved_from(path)));
+        file.map(|f| f.owners.clone()).unwrap_or_default()
+    };
+    plan.actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::Write { path, .. }
+            | Action::Merge { path, .. }
+            | Action::Conflict { path, .. }
+            | Action::Delete { path }
+            | Action::Move { path, .. }
+            | Action::Chmod { path, .. } => Some(owners(path)),
+            Action::Skip { .. } | Action::StillOpen { .. } => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// Refuses, before anything runs, the commands of a template not trusted.
+fn trust<'a>(runs: impl Iterator<Item = &'a Run>, flag: bool) -> Result<()> {
     if flag {
         return Ok(());
     }
     let mut refused = Vec::new();
-    for due in migrations {
-        if crate::trust::trusted(&due.src)? {
+    for run in runs {
+        if crate::trust::trusted(&run.src)? {
             continue;
         }
         refused.push(format!(
-            "{} {} -> {} ({}):",
-            due.layer, due.from, due.to, due.src
+            "  {}, {} ({}): {}",
+            run.layer, run.what, run.src, run.command
         ));
-        let commands = due
-            .steps
-            .iter()
-            .flat_map(|s| s.before.iter().chain(&s.after));
-        refused.extend(commands.map(|c| format!("  {c}")));
     }
     if refused.is_empty() {
         return Ok(());
     }
     let config =
         crate::trust::config_path().map_or("the config".to_owned(), |p| p.display().to_string());
+    let written = match CHANGED.load(Ordering::Relaxed) {
+        true => "The migrations' before commands ran, no file was written",
+        false => "Nothing was written",
+    };
     Err(miette::miette!(
-        "these migrations run commands, and their source is not trusted:\n{}\n\
-         Nothing was written. Run again with --trust, or add their source to \
-         trusted_sources in {config}",
+        "these commands come from a template whose source is not trusted:\n{}\n\
+         {written}. Run again with --trust, or add the source to trusted_sources in {config}",
         refused.join("\n")
     ))
 }
 
-/// Runs a migration's command at the project's root, in the system's shell.
-fn run_command(root: &Path, due: &Due, command: &str) -> Result<()> {
+/// Runs a template's command at the project's root, in the system's shell.
+fn run_command(root: &Path, run: &Run) -> Result<()> {
+    let command = &run.command;
     println!("run       {command}");
     #[cfg(windows)]
     let mut shell = {
@@ -422,18 +485,12 @@ fn run_command(root: &Path, due: &Due, command: &str) -> Result<()> {
     shell.arg("-c").arg(command);
     let status = shell
         .current_dir(root)
-        .env("TPL3K_VERSION_FROM", &due.from)
-        .env("TPL3K_VERSION_TO", &due.to)
+        .envs(run.env.iter().map(|(k, v)| (k, v)))
         .status()
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot run `{command}`"))?;
     if !status.success() {
-        bail!(
-            "{} {} -> {}: `{command}` failed ({status})",
-            due.layer,
-            due.from,
-            due.to
-        );
+        bail!("{}, {}: `{command}` failed ({status})", run.layer, run.what);
     }
     Ok(())
 }
@@ -458,18 +515,8 @@ pub fn sync(
 pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: bool) -> Result<bool> {
     print(&prepared.plan);
     if dry_run {
-        for due in &prepared.migrations {
-            for step in &due.steps {
-                let stages = [("before", &step.before), ("after", &step.after)];
-                for (stage, commands) in stages {
-                    for command in commands.iter() {
-                        println!(
-                            "migrate   {} {}, {stage}: {command}",
-                            due.layer, step.version
-                        );
-                    }
-                }
-            }
+        for run in prepared.before.iter().chain(&prepared.after) {
+            println!("command   {}, {}: {}", run.layer, run.what, run.command);
         }
         println!("Dry run: nothing written.");
         return Ok(false);
@@ -512,19 +559,11 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
         write_atomic(&root.join(LOCK), plan.lock.to_string().as_bytes(), false)?;
     }
     // After the lock: the files are the new version's, whatever these commands do.
-    let after: Vec<_> = prepared
-        .migrations
-        .iter()
-        .flat_map(|d| {
-            d.steps
-                .iter()
-                .flat_map(move |s| s.after.iter().map(move |c| (d, c)))
-        })
-        .collect();
+    let after = &prepared.after;
     let left = |from: usize| -> String {
         let left: Vec<_> = after[from..]
             .iter()
-            .map(|(_, c)| format!("  {c}"))
+            .map(|r| format!("  {}", r.command))
             .collect();
         left.join("\n")
     };
@@ -532,12 +571,12 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
         println!("Open conflicts: fix the files, then run `tpl3k resolve <path>`.");
         if !after.is_empty() {
             // A script would read the markers.
-            println!("Then run the migrations' commands, not run:\n{}", left(0));
+            println!("Then run these commands, not run:\n{}", left(0));
         }
         return Ok(true);
     }
-    for (i, (due, command)) in after.iter().enumerate() {
-        run_command(root, due, command).map_err(|e| {
+    for (i, run) in after.iter().enumerate() {
+        run_command(root, run).map_err(|e| {
             let also = match left(i + 1) {
                 l if l.is_empty() => String::new(),
                 l => format!(", then these, not run:\n{l}"),

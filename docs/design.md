@@ -26,14 +26,13 @@ Not in v1:
 - Reading a `copier.yml`.
 - A template registry: a source is a Git repository or a local folder, with
   one template in it.
-- Running a template's code by default: migrations (#159) and hooks, when they
-  come (#160), run only for a source the user trusts, and are shown before
-  they run.
+- Running a template's code by default: migrations (#159) and hooks (#160)
+  run only for a source the user trusts, and are shown before they run.
 - `deep-merge` for YAML: the Rust crates do not keep its comments reliably.
   Each layer writes its own file and one includes the others, see
   [Several templates](several-templates.md).
 
-Planned: hooks (#160), environment variables the project allows (#161).
+Planned: environment variables the project allows (#161).
 
 ### Migrations (#159)
 
@@ -68,6 +67,21 @@ the freedom of a command was preferred.
 - The trusted prefix is matched on the `src` without `git+`; a `src` with a
   `..` or `.` segment, or `%2e`, is never trusted by the list: Git resolves
   them, and could fetch outside the prefix.
+
+### Hooks (#160)
+
+`[[hooks]]`, as Copier's `_tasks`: a `command`, an optional `when`, and `on`,
+`"sync"` (default) or `"generate"` (the layer's first sync only).
+
+- After a sync that changes a file of the layer (written, merged, moved,
+  deleted, its mode), or its first one. Copier runs its tasks at every
+  update; here a sync that changes nothing runs none, so that `tpl3k sync`
+  stays cheap to run again.
+- In order, layer by layer, after the migrations' `after` commands, with the
+  same shell, trust, dry run, conflict and failure rules; `TPL3K_LAYER` and
+  `TPL3K_FIRST` in their environment.
+- Trust is checked once the plan says which hooks run: a sync that runs none
+  needs none.
 
 ## Code
 
