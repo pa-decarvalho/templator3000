@@ -2,6 +2,7 @@ mod git;
 mod inspect;
 mod sync;
 mod template;
+mod trust;
 mod upgrade;
 
 use std::io::Write;
@@ -29,6 +30,9 @@ struct Cli {
     /// When to color the output
     #[arg(long, global = true, default_value = "auto")]
     color: ColorChoice,
+    /// Let the templates run their migrations' commands, even if not in trusted_sources
+    #[arg(long, global = true)]
+    trust: bool,
     /// Output format of status, outdated and check
     #[arg(long, global = true, default_value = "text")]
     format: Format,
@@ -117,6 +121,7 @@ fn run(cli: Cli) -> Result<u8> {
         offline: cli.offline,
         verbose: cli.verbose,
         upgrade: false,
+        trust: cli.trust,
     };
     let conflicts = |written: bool| if written { 2 } else { 0 };
     let manifest = &if cli.project == Path::new(".") {
@@ -272,8 +277,10 @@ fn edit_then_sync(
     let mut manifest = ManifestFile::parse(&before)?;
     edit(&mut manifest)?;
     sync::write_atomic(manifest_path, manifest.to_string().as_bytes(), false)?;
-    match sync::prepare(manifest_path, git, false, None, None) {
+    match sync::prepare(manifest_path, git, false, None, None, true) {
         Ok(prepared) => sync::apply_prepared(manifest_path, prepared, false),
+        // A migration's command ran: the edited manifest stays, for `tpl3k sync`.
+        Err(e) if sync::CHANGED.load(std::sync::atomic::Ordering::Relaxed) => Err(e),
         Err(e) => {
             if let Err(restore) = sync::write_atomic(manifest_path, before.as_bytes(), false) {
                 eprintln!("warning: {restore:?}");

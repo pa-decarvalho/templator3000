@@ -5,10 +5,12 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use miette::{IntoDiagnostic, Result, WrapErr, bail};
 use tpl3k_core::model::{Lock, LockLayer, ManifestFile, Tree};
 use tpl3k_core::plan::{self, Action, Inputs, Plan, Target};
+use tpl3k_core::render::Steps;
 use tpl3k_core::{Error, render, resolve};
 
 use crate::git::{Git, is_git};
@@ -25,6 +27,22 @@ pub struct Prepared {
     /// The project's files that the plan looks at.
     pub local: BTreeMap<String, Vec<u8>>,
     pub plan: Plan,
+    /// The migrations of the layers whose version changes.
+    pub migrations: Vec<Due>,
+}
+
+/// Set once a sync changed the project, a migration's command or a written file: a command
+/// that edited the manifest keeps it then, so that `tpl3k sync` can finish.
+// ponytail: one flag for the process, which runs one command.
+pub static CHANGED: AtomicBool = AtomicBool::new(false);
+
+/// A layer's migrations, from its locked release to the new one.
+pub struct Due {
+    pub layer: String,
+    pub src: String,
+    pub from: String,
+    pub to: String,
+    pub steps: Vec<Steps>,
 }
 
 impl Prepared {
@@ -99,20 +117,22 @@ pub fn read_local(
 }
 
 /// Renders the manifest's layers and plans against the lock and the project. Writes nothing
-/// in the project; a Git layer may fetch into `.tpl3k/git/`. `only`: `sync --layer`.
+/// in the project, but for the migrations' `before` commands when `run`; a Git layer may fetch
+/// into `.tpl3k/git/`. `only`: `sync --layer`.
 pub fn prepare(
     manifest_path: &Path,
     git: Git,
     no_input: bool,
     restore: Option<&str>,
     only: Option<&str>,
+    run: bool,
 ) -> Result<Prepared> {
     let text = fs::read_to_string(manifest_path)
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot read {}", manifest_path.display()))?;
     let manifest = ManifestFile::parse(&text)?;
     let root = root(manifest_path);
-    let (old_text, old) = read_lock(&root)?;
+    let (old_text, mut old) = read_lock(&root)?;
 
     let layers = &manifest.manifest().layers;
     if let Some(name) = only
@@ -122,6 +142,7 @@ pub fn prepare(
     }
     // Every layer is rendered, even with `only`: a collision with another one is found.
     let mut rendered = Vec::new();
+    let mut migrations = Vec::new();
     // The exports of the layers rendered so far, by name.
     let mut exported = toml::Table::new();
     for layer in layers {
@@ -179,6 +200,21 @@ pub fn prepare(
             }
         };
         let (tree, exports) = render::render(&spec, &files, &answers, &exported)?;
+        // `sync --layer`: the other layers stay as locked, their migrations wait.
+        let synced = only.is_none_or(|n| n == layer.name());
+        if let Some(l) = locked.filter(|l| synced && l.src == layer.src) {
+            let (from, to) = (l.resolved_version.as_deref(), version.as_deref());
+            let steps = render::migrations(&spec, from, to, &answers, &exported)?;
+            if !steps.is_empty() {
+                migrations.push(Due {
+                    layer: layer.name().to_owned(),
+                    src: layer.src.clone(),
+                    from: from.unwrap_or_default().to_owned(),
+                    to: to.unwrap_or_default().to_owned(),
+                    steps,
+                });
+            }
+        }
         // `sync --layer`: a layer not synced keeps its locked exports, so the later layers
         // are rendered with what the lock says.
         let given = match (only, locked) {
@@ -205,6 +241,21 @@ pub fn prepare(
             tree,
         })
         .collect();
+    if run && !migrations.is_empty() {
+        trust(&migrations, git.trust)?;
+        let paths = plan::paths(&targets, &old);
+        let before = read_local(&root, paths.clone())?;
+        CHANGED.store(true, Ordering::Relaxed);
+        for due in &migrations {
+            for step in &due.steps {
+                for command in &step.before {
+                    run_command(&root, due, command)?;
+                }
+            }
+        }
+        let after = read_local(&root, paths)?;
+        plan::follow_moves(&mut old, &targets, &before, &after);
+    }
     let local = read_local(&root, plan::paths(&targets, &old))?;
     // The cache only gives bases: without it, files changed on both sides are conflicts.
     let mut bases = BTreeMap::new();
@@ -317,7 +368,74 @@ pub fn prepare(
         rendered,
         local,
         plan,
+        migrations,
     })
+}
+
+/// Refuses, before anything runs, the migrations of a template not trusted.
+fn trust(migrations: &[Due], flag: bool) -> Result<()> {
+    if flag {
+        return Ok(());
+    }
+    let mut refused = Vec::new();
+    for due in migrations {
+        if crate::trust::trusted(&due.src)? {
+            continue;
+        }
+        refused.push(format!(
+            "{} {} -> {} ({}):",
+            due.layer, due.from, due.to, due.src
+        ));
+        let commands = due
+            .steps
+            .iter()
+            .flat_map(|s| s.before.iter().chain(&s.after));
+        refused.extend(commands.map(|c| format!("  {c}")));
+    }
+    if refused.is_empty() {
+        return Ok(());
+    }
+    let config =
+        crate::trust::config_path().map_or("the config".to_owned(), |p| p.display().to_string());
+    Err(miette::miette!(
+        "these migrations run commands, and their source is not trusted:\n{}\n\
+         Nothing was written. Run again with --trust, or add their source to \
+         trusted_sources in {config}",
+        refused.join("\n")
+    ))
+}
+
+/// Runs a migration's command at the project's root, in the system's shell.
+fn run_command(root: &Path, due: &Due, command: &str) -> Result<()> {
+    println!("run       {command}");
+    #[cfg(windows)]
+    let mut shell = {
+        use std::os::windows::process::CommandExt;
+        let mut shell = std::process::Command::new("cmd");
+        // As written: cmd does not read the quotes Rust would add.
+        shell.arg("/C").raw_arg(command);
+        shell
+    };
+    #[cfg(not(windows))]
+    let mut shell = std::process::Command::new("sh");
+    #[cfg(not(windows))]
+    shell.arg("-c").arg(command);
+    let status = shell
+        .current_dir(root)
+        .env("TPL3K_VERSION_FROM", &due.from)
+        .env("TPL3K_VERSION_TO", &due.to)
+        .status()
+        .into_diagnostic()
+        .wrap_err_with(|| format!("cannot run `{command}`"))?;
+    if !status.success() {
+        bail!(
+            "{} {} -> {}: `{command}` failed ({status})",
+            due.layer,
+            due.from,
+            due.to
+        );
+    }
+    Ok(())
 }
 
 const CACHE: &str = ".tpl3k/cache";
@@ -331,7 +449,7 @@ pub fn sync(
     restore: Option<&str>,
     only: Option<&str>,
 ) -> Result<bool> {
-    let prepared = prepare(manifest_path, git, no_input, restore, only)?;
+    let prepared = prepare(manifest_path, git, no_input, restore, only, !dry_run)?;
     apply_prepared(manifest_path, prepared, dry_run)
 }
 
@@ -340,6 +458,19 @@ pub fn sync(
 pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: bool) -> Result<bool> {
     print(&prepared.plan);
     if dry_run {
+        for due in &prepared.migrations {
+            for step in &due.steps {
+                let stages = [("before", &step.before), ("after", &step.after)];
+                for (stage, commands) in stages {
+                    for command in commands.iter() {
+                        println!(
+                            "migrate   {} {}, {stage}: {command}",
+                            due.layer, step.version
+                        );
+                    }
+                }
+            }
+        }
         println!("Dry run: nothing written.");
         return Ok(false);
     }
@@ -358,6 +489,7 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
         )?;
     }
     let Prepared { root, plan, .. } = &prepared;
+    CHANGED.store(true, Ordering::Relaxed);
     apply(root, plan)?;
     // The renderings are the bases of the next sync.
     if !prepared.rendered.is_empty()
@@ -379,10 +511,43 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
         // Last: an interrupted sync can be run again.
         write_atomic(&root.join(LOCK), plan.lock.to_string().as_bytes(), false)?;
     }
+    // After the lock: the files are the new version's, whatever these commands do.
+    let after: Vec<_> = prepared
+        .migrations
+        .iter()
+        .flat_map(|d| {
+            d.steps
+                .iter()
+                .flat_map(move |s| s.after.iter().map(move |c| (d, c)))
+        })
+        .collect();
+    let left = |from: usize| -> String {
+        let left: Vec<_> = after[from..]
+            .iter()
+            .map(|(_, c)| format!("  {c}"))
+            .collect();
+        left.join("\n")
+    };
     if plan.has_conflicts() {
         println!("Open conflicts: fix the files, then run `tpl3k resolve <path>`.");
+        if !after.is_empty() {
+            // A script would read the markers.
+            println!("Then run the migrations' commands, not run:\n{}", left(0));
+        }
+        return Ok(true);
     }
-    Ok(plan.has_conflicts())
+    for (i, (due, command)) in after.iter().enumerate() {
+        run_command(root, due, command).map_err(|e| {
+            let also = match left(i + 1) {
+                l if l.is_empty() => String::new(),
+                l => format!(", then these, not run:\n{l}"),
+            };
+            e.wrap_err(format!(
+                "the files are written: fix it and run it by hand{also}"
+            ))
+        })?;
+    }
+    Ok(false)
 }
 
 fn blob_name(hash: &str) -> &str {

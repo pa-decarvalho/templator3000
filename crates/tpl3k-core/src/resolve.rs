@@ -104,6 +104,11 @@ pub fn pin_major(tag: &str) -> Option<String> {
     version.pre.is_empty().then(|| format!("^{version}"))
 }
 
+/// A tag's version, `[v]X.Y.Z`.
+pub fn release(tag: &str) -> Option<semver::Version> {
+    semver::Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()
+}
+
 /// The higher of two tags by version (one may be a pre-release only a range can pick).
 pub fn highest(a: Option<String>, b: Option<String>) -> Option<String> {
     let version = |t: &Option<String>| {

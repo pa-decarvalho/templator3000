@@ -23,6 +23,9 @@ pub struct Git {
     pub verbose: bool,
     /// `upgrade`: resolve again what the manifest asks for, past the lock's commit.
     pub upgrade: bool,
+    /// `--trust`: the templates may run their migrations' commands (not Git's: carried with
+    /// the options every sync gets).
+    pub trust: bool,
 }
 
 pub fn is_git(src: &str) -> bool {

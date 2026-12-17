@@ -134,6 +134,60 @@ pub fn render(
     Ok((out, exports))
 }
 
+/// A migration's commands, rendered.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Steps {
+    pub version: String,
+    pub before: Vec<String>,
+    pub after: Vec<String>,
+}
+
+/// The migrations a layer runs from the release `from` to the release `to`: those above `from`
+/// and up to `to`, by version, their commands rendered with the answers. None when either is
+/// not a release (a local folder, a branch, a commit) or on the first sync.
+pub fn migrations(
+    spec: &TemplateSpec,
+    from: Option<&str>,
+    to: Option<&str>,
+    answers: &toml::Table,
+    layers: &toml::Table,
+) -> Result<Vec<Steps>, Error> {
+    let release = |t: Option<&str>| t.and_then(crate::resolve::release);
+    let (Some(from), Some(to)) = (release(from), release(to)) else {
+        return Ok(Vec::new());
+    };
+    let mut due: Vec<_> = spec
+        .migrations
+        .iter()
+        .filter_map(|m| Some((m.semver()?, m)))
+        .filter(|(v, _)| from < *v && *v <= to)
+        .collect();
+    if due.is_empty() {
+        return Ok(Vec::new());
+    }
+    due.sort_by(|a, b| a.0.cmp(&b.0));
+    let env = env();
+    let ctx = context(&env, spec, answers, layers)?;
+    let render_all = |commands: &[String], at: &str| -> Result<Vec<String>, Error> {
+        commands
+            .iter()
+            .map(|c| render_str(&env, c, &ctx, at).map(|c| c.trim().to_owned()))
+            // An `{% if %}` that gives nothing: no command.
+            .filter(|c| !matches!(c, Ok(c) if c.is_empty()))
+            .collect()
+    };
+    due.into_iter()
+        .map(|(_, m)| {
+            let at = format!("migrations (version {:?})", m.version);
+            Ok(Steps {
+                version: m.version.clone(),
+                before: render_all(&m.before, &at)?,
+                after: render_all(&m.after, &at)?,
+            })
+        })
+        .collect()
+}
+
 /// A question's `when`, with the answers before it.
 pub(crate) fn condition(text: &str, answers: &toml::Table, at: &str) -> Result<bool, Error> {
     is_true(eval(&env(), text, answers, at)?, at)
@@ -426,6 +480,33 @@ mod tests {
     /// A first layer: no earlier exports.
     fn render(spec: &TemplateSpec, files: &Tree, answers: &toml::Table) -> Result<Tree, Error> {
         super::render(spec, files, answers, &toml::Table::new()).map(|(tree, _)| tree)
+    }
+
+    #[test]
+    fn migrations_between_two_releases_in_order() {
+        let spec = TemplateSpec::parse(
+            "[template]\nname = \"t\"\n[variables]\npkg = \"app\"\n\
+             [[migrations]]\nversion = \"3.0.0\"\nafter = [\"three\"]\n\
+             [[migrations]]\nversion = \"v2.0.0\"\nbefore = [\"mv {{ pkg }}\"]\n\
+             [[migrations]]\nversion = \"1.0.0\"\nbefore = [\"one\"]\n",
+        )
+        .unwrap();
+        let none = toml::Table::new();
+        let due = |from, to| {
+            let steps = migrations(&spec, from, to, &none, &none).unwrap();
+            steps.into_iter().map(|s| s.version).collect::<Vec<_>>()
+        };
+        assert_eq!(due(Some("v1.0.0"), Some("3.0.0")), ["v2.0.0", "3.0.0"]);
+        assert_eq!(due(Some("1.0.0"), Some("v2.0.0")), ["v2.0.0"]);
+        assert!(due(Some("2.0.0"), Some("2.0.0")).is_empty());
+        // Back to an older release, a branch, the first sync: none.
+        assert!(due(Some("3.0.0"), Some("1.0.0")).is_empty());
+        assert!(due(Some("1.0.0"), Some("main")).is_empty());
+        assert!(due(None, Some("3.0.0")).is_empty());
+        let steps = migrations(&spec, Some("1.0.0"), Some("2.0.0"), &none, &none).unwrap();
+        assert_eq!(steps[0].before, ["mv app"]);
+        let bad = "[template]\nname = \"t\"\n[[migrations]]\nversion = \"2\"\n";
+        assert!(TemplateSpec::parse(bad).is_err());
     }
 
     #[test]

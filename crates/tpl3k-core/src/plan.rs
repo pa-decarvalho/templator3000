@@ -501,6 +501,47 @@ pub fn plan(
     })
 }
 
+/// After a migration's commands: a file they moved keeps its base. A file of the lock gone,
+/// and a file that was not there with the same content, which the new version generates: the
+/// lock's entry takes that source, so the plan follows the move as one done by hand. Only when
+/// one new file has that content; two gone with it share the source, and `moves` follows
+/// neither. `before` and `after`: the project's files, around the
+/// commands.
+pub fn follow_moves(
+    old: &mut Lock,
+    targets: &[Target],
+    before: &BTreeMap<String, Vec<u8>>,
+    after: &BTreeMap<String, Vec<u8>>,
+) {
+    let gone: Vec<_> = old
+        .files
+        .keys()
+        .filter(|p| before.contains_key(*p) && !after.contains_key(*p))
+        .cloned()
+        .collect();
+    let new: Vec<_> = after
+        .iter()
+        .filter(|(p, _)| !before.contains_key(*p) && !old.files.contains_key(*p))
+        .collect();
+    for from in gone {
+        let content = &before[&from];
+        let same = |c: &Vec<u8>| c == content;
+        let [(to, _)] = new.iter().filter(|(_, c)| same(c)).collect::<Vec<_>>()[..] else {
+            continue;
+        };
+        // Only the layers that generated it: another layer's file is another file.
+        let owners = &old.files[&from].owners;
+        let source = targets
+            .iter()
+            .filter(|t| owners.contains(&t.layer.name))
+            .find_map(|t| t.tree.get(*to))
+            .map(|e| e.source.clone());
+        if let (Some(source), Some(file)) = (source, old.files.get_mut(&from)) {
+            file.source = source;
+        }
+    }
+}
+
 /// The generated files whose path an answer changed, new path to old one: the same layers and
 /// the same source in the template, one path gone and one new. An unchanged file is not
 /// there: deleting it and writing the new one is enough.
@@ -1285,6 +1326,44 @@ mod tests {
         let mut t = tree(&[(path, content)]);
         t.get_mut(path).unwrap().source = "s/{{ n }}".into();
         t
+    }
+
+    #[test]
+    fn a_file_a_migration_moved_keeps_its_base() {
+        let s = spec("");
+        let rules = IndexMap::new();
+        let mut w = World::default();
+        w.sync(
+            &s,
+            &tree(&[("app.py", "a\nb\nc\n"), ("other", "x\n")]),
+            &rules,
+        );
+        w.set("app.py", "mine\nb\nc\n");
+        // The command: `mv app.py main.py`.
+        let before = w.files.clone();
+        let content = w.files.remove("app.py").unwrap();
+        w.files.insert("main.py".into(), content);
+        let new = tree(&[("main.py", "a\nb\nnew\n"), ("other", "x\n")]);
+        let layer = LockLayer {
+            name: "t".into(),
+            src: "../t".into(),
+            resolved_version: None,
+            commit: None,
+            answers: toml::Table::new(),
+            exports: toml::Table::new(),
+        };
+        let targets = [Target {
+            layer,
+            spec: &s,
+            tree: &new,
+        }];
+        let mut lock = w.lock.clone();
+        follow_moves(&mut lock, &targets, &before, &w.files.clone());
+        assert_eq!(lock.files["app.py"].source, "main.py");
+        w.lock = lock;
+        w.sync(&s, &new, &rules);
+        assert_eq!(w.text("main.py"), "mine\nb\nnew\n");
+        assert!(!w.files.contains_key("app.py"));
     }
 
     #[test]

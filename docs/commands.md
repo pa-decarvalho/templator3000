@@ -24,6 +24,7 @@
 | --- | --- |
 | `--project <dir>` | The project folder, the one that holds `.tpl3k/` (default `.`) |
 | `--offline` | Use only what `.tpl3k/git/` has, never the network |
+| `--trust` | Let the templates run their [migrations](templates.md#migrations)' commands, even if not in `trusted_sources` |
 | `--format json` | For `status`, `outdated` and `check` |
 | `-v`, `--verbose` | Show what tpl3k does, each `git` command included |
 | `--color <when>` | `auto`, `always` or `never` |

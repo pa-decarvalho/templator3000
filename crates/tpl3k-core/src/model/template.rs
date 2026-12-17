@@ -32,6 +32,9 @@ pub struct TemplateSpec {
     /// on the generated paths.
     #[serde(default)]
     pub files: IndexMap<String, TemplateFileRule>,
+    /// Commands run when a project goes from a version below theirs to theirs or later.
+    #[serde(default)]
+    pub migrations: Vec<Migration>,
     /// The keys of `files` that can be a glob.
     #[serde(skip)]
     globs: BTreeMap<String, GlobMatcher>,
@@ -55,6 +58,8 @@ struct Part {
     exports: IndexMap<String, String>,
     #[serde(default)]
     files: IndexMap<String, TemplateFileRule>,
+    #[serde(default)]
+    migrations: Vec<Migration>,
 }
 
 /// A template's manifest, and the folder of the files that complete it.
@@ -131,6 +136,26 @@ pub struct TemplateFileRule {
     /// `X in Y`: the file is rendered once per item of the list `Y`.
     #[serde(rename = "for")]
     pub each: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Migration {
+    /// A release, `X.Y.Z` (`v` optional): run by the sync that moves a layer from below it to
+    /// it or later.
+    pub version: String,
+    /// Rendered with the answers, run before the files are written.
+    #[serde(default)]
+    pub before: Vec<String>,
+    /// Rendered with the answers, run after the files are written.
+    #[serde(default)]
+    pub after: Vec<String>,
+}
+
+impl Migration {
+    pub fn semver(&self) -> Option<semver::Version> {
+        crate::resolve::release(&self.version)
+    }
 }
 
 /// Files in memory, keyed by their path relative to the root (`/` separated).
@@ -297,6 +322,17 @@ impl TemplateSpec {
                     .map_err(|e| question(name, &format!("its default: {e}")))?;
             }
         }
+        for (i, m) in spec.migrations.iter().enumerate() {
+            let bad = |why: &dyn std::fmt::Display| {
+                Error::InvalidTemplate(format!("migrations[{i}] (version {:?}): {why}", m.version))
+            };
+            if m.semver().is_none() {
+                return Err(bad(&"`version` is not X.Y.Z"));
+            }
+            for command in m.before.iter().chain(&m.after) {
+                crate::render::check_syntax(command).map_err(|e| bad(&e))?;
+            }
+        }
         if let Some(check) = spec.checks.iter().find(|c| c.error.trim().is_empty()) {
             let at = &check.at;
             return Err(Error::InvalidTemplate(format!("{at} has an empty `error`")));
@@ -383,6 +419,7 @@ impl TemplateSpec {
             add("files", &mut self.files, part.files, &path, from)?;
             name_checks(&mut part.checks, &path);
             self.checks.append(&mut part.checks);
+            self.migrations.append(&mut part.migrations);
         }
         Ok(from)
     }

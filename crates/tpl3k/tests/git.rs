@@ -466,3 +466,106 @@ fn a_template_in_several_files() {
         assert!(!dir.path().join(name).join("chart.txt").exists());
     }
 }
+
+/// tpl3k with its config in `config`, never the user's.
+fn tpl3k_in(dir: &Path, config: &Path, args: &[&str], code: i32) -> (String, String) {
+    let out = Command::cargo_bin("tpl3k")
+        .unwrap()
+        .current_dir(dir)
+        .env("XDG_CONFIG_HOME", config)
+        .args(args)
+        .assert()
+        .code(code);
+    let out = out.get_output();
+    let text = |b: &Vec<u8>| String::from_utf8(b.clone()).unwrap();
+    (text(&out.stdout), text(&out.stderr))
+}
+
+#[test]
+fn migrations_run_between_releases() {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, project) = (dir.path().join("tpl"), dir.path().join("project"));
+    let config = dir.path().join("config");
+    fs::create_dir_all(repo.join("template")).unwrap();
+    fs::create_dir_all(repo.join(".tpl3k")).unwrap();
+    fs::create_dir(&project).unwrap();
+    let src = repo.to_string_lossy().replace('\\', "/");
+    let spec = "[template]\nname = \"t\"\n";
+    fs::write(repo.join(".tpl3k/template.toml"), spec).unwrap();
+    fs::write(repo.join("template/app.py"), "a\nb\nc\nd\n").unwrap();
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "1"]);
+    git(&repo, &["tag", "v1.0.0"]);
+    manifest(&project, &src, "^1");
+    tpl3k_in(&project, &config, &["sync"], 0);
+    fs::write(project.join("app.py"), "mine\nb\nc\nd\n").unwrap();
+
+    // 2.0.0 renames app.py and changes its last line; a migration moves the file.
+    let (mv, echo) = if cfg!(windows) {
+        (
+            "move app.py main.py",
+            "echo %TPL3K_VERSION_FROM% %TPL3K_VERSION_TO%> after.txt",
+        )
+    } else {
+        (
+            "mv app.py main.py",
+            "echo $TPL3K_VERSION_FROM $TPL3K_VERSION_TO > after.txt",
+        )
+    };
+    let spec = format!(
+        "{spec}[[migrations]]\nversion = \"2.0.0\"\nbefore = [{mv:?}]\nafter = [{echo:?}]\n\
+         [[migrations]]\nversion = \"1.0.0\"\nbefore = [\"exit 1\"]\n"
+    );
+    fs::write(repo.join(".tpl3k/template.toml"), spec).unwrap();
+    git(&repo, &["mv", "template/app.py", "template/main.py"]);
+    fs::write(repo.join("template/main.py"), "a\nb\nc\nnew\n").unwrap();
+    git(&repo, &["commit", "-qam", "2"]);
+    git(&repo, &["tag", "v2.0.0"]);
+    let lock = read(&project, ".tpl3k/project.lock");
+
+    // A dry run lists them, runs nothing.
+    fs::write(
+        project.join(".tpl3k/project.toml"),
+        format!("[[layers]]\nsrc = \"git+{src}\"\nversion = \"^2\"\n"),
+    )
+    .unwrap();
+    let (out, _) = tpl3k_in(&project, &config, &["sync", "--dry-run"], 0);
+    assert!(
+        out.contains(&format!("migrate   tpl 2.0.0, before: {mv}\n")),
+        "{out}"
+    );
+    assert!(project.join("app.py").exists());
+
+    // Not trusted: refused, nothing run or written.
+    let (_, err) = tpl3k_in(&project, &config, &["sync"], 1);
+    // miette wraps the lines.
+    let words = err
+        .replace('│', " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        words.contains("is not trusted") && words.contains("Run again with --trust"),
+        "{err}"
+    );
+    assert!(project.join("app.py").exists() && !project.join("main.py").exists());
+    assert_eq!(read(&project, ".tpl3k/project.lock"), lock);
+
+    // Trusted by the config: run, and the moved file keeps its base, so both changes stay.
+    fs::create_dir_all(config.join("tpl3k")).unwrap();
+    let trusted = format!(
+        "trusted_sources = [\"git+{}\"]\n",
+        dir.path().to_string_lossy().replace('\\', "/")
+    );
+    fs::write(config.join("tpl3k/config.toml"), trusted).unwrap();
+    let (out, _) = tpl3k_in(&project, &config, &["sync"], 0);
+    assert!(out.starts_with(&format!("run       {mv}\n")), "{out}");
+    assert!(!project.join("app.py").exists());
+    assert_eq!(read(&project, "main.py"), "mine\nb\nc\nnew\n");
+    assert_eq!(read(&project, "after.txt").trim(), "v1.0.0 v2.0.0");
+
+    // Once: the next sync runs nothing.
+    let (out, _) = tpl3k_in(&project, &config, &["sync"], 0);
+    assert_eq!(out, "Up to date.\n");
+}
