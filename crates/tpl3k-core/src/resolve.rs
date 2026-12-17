@@ -245,6 +245,11 @@ default = ["a"]
         assert_eq!(r["registry"].as_str(), Some("registry"));
         assert_eq!(r["tag"].as_str(), Some("latest"));
 
+        let typo =
+            "[template]\nname = \"t\"\n[questions.x]\ntype = \"bool\"\nwhen = \"{{ x == }}\"\n";
+        assert!(
+            matches!(TemplateSpec::parse(typo), Err(Error::InvalidTemplate(m)) if m.contains("\"x\""))
+        );
         let text = "[template]\nname = \"t\"\n[questions.x]\ntype = \"bool\"\nwhen = \"{{ 1 }}\"\n";
         let r = resolve_answers(
             &TemplateSpec::parse(text).unwrap(),

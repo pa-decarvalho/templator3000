@@ -289,6 +289,9 @@ impl TemplateSpec {
             if let Some(re) = &q.validate {
                 regex::Regex::new(re).map_err(|e| question(name, &e))?;
             }
+            if let Some(when) = &q.when {
+                crate::render::check_syntax(when).map_err(|e| question(name, &e))?;
+            }
             if let Some(default) = &q.default {
                 crate::resolve::check(name, q, default)
                     .map_err(|e| question(name, &format!("its default: {e}")))?;
