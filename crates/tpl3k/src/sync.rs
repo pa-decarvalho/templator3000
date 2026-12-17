@@ -564,10 +564,11 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
     // After the lock: the files are the new version's, whatever these commands do.
     let after = &prepared.after;
     let left = |from: usize| -> String {
-        let left: Vec<_> = after[from..]
-            .iter()
-            .map(|r| format!("  {}", r.command))
-            .collect();
+        let line = |r: &Run| {
+            let env: Vec<_> = r.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            format!("  {} (with {})", r.command, env.join(" "))
+        };
+        let left: Vec<_> = after[from..].iter().map(line).collect();
         left.join("\n")
     };
     if plan.has_conflicts() {
