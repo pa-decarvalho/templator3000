@@ -14,7 +14,8 @@ pub fn read(src: &Path) -> Result<(TemplateSpec, Tree)> {
     let text = fs::read_to_string(&spec_path)
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot read {}", spec_path.display()))?;
-    let spec = TemplateSpec::parse_with(&text, parts(src)?)?;
+    let mut spec = TemplateSpec::parse_with(&text, parts(src)?)?;
+    spec.includes = includes(src)?;
     let root = src.join(&spec.template.folder);
     let mut tree = Tree::new();
     if root.try_exists().into_diagnostic()? {
@@ -59,6 +60,31 @@ fn parts(src: &Path) -> Result<BTreeMap<String, String>> {
         parts.insert(name, text.wrap_err_with(|| cannot_read(&path))?);
     }
     Ok(parts)
+}
+
+/// The files of `.tpl3k/includes/`, by path in it.
+fn includes(src: &Path) -> Result<BTreeMap<String, String>> {
+    let dir = src.join(model::INCLUDES);
+    // Not followed: Git would not read a link.
+    match fs::symlink_metadata(&dir) {
+        Ok(kind) if kind.is_dir() => {}
+        Ok(_) => return Err(not_a_folder(&dir.display().to_string())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => {
+            return Err(e)
+                .into_diagnostic()
+                .wrap_err_with(|| format!("cannot read {}", dir.display()));
+        }
+    }
+    let mut tree = Tree::new();
+    walk(&dir, &dir, &mut tree).wrap_err_with(|| format!("cannot read {}", dir.display()))?;
+    tree.into_iter()
+        .map(|(path, entry)| {
+            let text = String::from_utf8(entry.content)
+                .map_err(|_| miette!("{}/{path}: not UTF-8", dir.display()))?;
+            Ok((path, text))
+        })
+        .collect()
 }
 
 /// An error, never an empty template: a sync would delete the project's files.

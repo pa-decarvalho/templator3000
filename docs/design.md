@@ -223,9 +223,17 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - Only `.j2` files go through minijinja, which drops the suffix; the others
   are copied as is, so the `{{ }}` of GitLab CI or Helm need no escaping.
   File and folder names are always rendered.
-- The engine is sandboxed: no loader (no `include` of other files), no
-  environment, undefined variables are errors. The output is deterministic:
-  a Git layer's base is rendered again from the lock.
+- The engine is sandboxed: no environment, undefined variables are errors.
+  The output is deterministic: a Git layer's base is rendered again from the
+  lock.
+- `{% include %}` and `{% import %}` (#123) read only the template's
+  `.tpl3k/includes/`, by their path in it, from the files already read in
+  memory with the rest of the template, from the same commit. The loader is a
+  lookup in that map: no disk, so no user file, no `..` or absolute path, not
+  the template's own `template/`; a part that includes itself is an error
+  (MiniJinja's depth limit). The parts are never generated. No auto-escape:
+  MiniJinja would quote what an included `.yml` or `.json` prints, by its
+  name.
 - A rendered path is relative, `/` separated, without `.`, `..`, empty parts
   (a name an `{% if %}` empties is skipped instead, #91),
   `\` or `:`, and is not under tpl3k's own `.tpl3k/`; two files rendering to one path, or a file to the folder of

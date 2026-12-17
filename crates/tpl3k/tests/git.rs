@@ -441,7 +441,8 @@ fn a_template_in_several_files() {
     );
     write(".tpl3k/template.d/README.md", "not TOML");
     write(".tpl3k/template.d/old/x.toml", "not TOML");
-    write("template/chart.txt.j2", "{{ chart }}\n");
+    write(".tpl3k/includes/sub/name.j2", "{{ chart }}");
+    write("template/chart.txt.j2", "{% include \"sub/name.j2\" %}\n");
     git(&repo, &["init", "-q"]);
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-qm", "one"]);

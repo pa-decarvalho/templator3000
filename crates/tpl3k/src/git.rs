@@ -131,7 +131,9 @@ impl Repo {
     pub fn read(&self, commit: &str) -> Result<(TemplateSpec, Tree)> {
         let listing = self.git(&["ls-tree", "-r", "-z", "--full-tree", commit])?;
         let mut specs = Vec::new();
+        let mut includes = Vec::new();
         let mut listed = Vec::new();
+        let include_prefix = format!("{}/", model::INCLUDES);
         for line in listing.split(|b| *b == 0).filter(|l| !l.is_empty()) {
             let line = std::str::from_utf8(line)
                 .map_err(|_| miette!("{}: a path is not UTF-8", self.shown))?;
@@ -147,6 +149,9 @@ impl Repo {
             if path == model::TEMPLATE || model::is_part(path) {
                 specs.push((path, id, mode));
             }
+            if path.starts_with(&include_prefix) {
+                includes.push((path, id, mode));
+            }
             listed.push((path, id, mode));
         }
         self.only_plain(&specs)?;
@@ -160,7 +165,15 @@ impl Repo {
         let main = texts
             .remove(model::TEMPLATE)
             .ok_or_else(|| miette!("{}: no {} at {commit}", self.shown, model::TEMPLATE))?;
-        let spec = TemplateSpec::parse_with(&main, texts)?;
+        let mut spec = TemplateSpec::parse_with(&main, texts)?;
+        self.only_plain(&includes)?;
+        let ids: Vec<&str> = includes.iter().map(|(_, id, _)| *id).collect();
+        for ((path, _, _), text) in includes.iter().zip(self.blobs(&ids)?) {
+            let text = String::from_utf8(text)
+                .map_err(|_| miette!("{}: {path} is not UTF-8", self.shown))?;
+            spec.includes
+                .insert(path[include_prefix.len()..].to_owned(), text);
+        }
         let prefix = format!("{}/", spec.template.folder);
         listed.retain(|(path, _, _)| path.starts_with(&prefix));
         if listed.is_empty() {

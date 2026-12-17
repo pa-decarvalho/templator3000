@@ -524,3 +524,39 @@ fn hooks_run_after_a_sync_that_writes() {
         ["synced", "synced"]
     );
 }
+
+#[test]
+fn a_file_includes_and_imports_the_template_parts() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tpl, project) = (dir.path().join("tpl"), dir.path().join("project"));
+    fs::create_dir_all(tpl.join("template")).unwrap();
+    fs::create_dir_all(tpl.join(".tpl3k/includes/ci")).unwrap();
+    fs::create_dir_all(project.join(".tpl3k")).unwrap();
+    fs::write(
+        tpl.join(".tpl3k/template.toml"),
+        "[template]\nname = \"t\"\n",
+    )
+    .unwrap();
+    fs::write(
+        tpl.join(".tpl3k/includes/ci/steps.yml"),
+        "    - run: \"setup\"\n",
+    )
+    .unwrap();
+    let macros = "{% macro job(name) %}  {{ name }}:\n{% include \"ci/steps.yml\" %}{% endmacro %}";
+    fs::write(tpl.join(".tpl3k/includes/jobs.j2"), macros).unwrap();
+    let ci = "{% import \"jobs.j2\" as j %}jobs:\n{{ j.job(\"test\") }}{{ j.job(\"lint\") }}";
+    fs::write(tpl.join("template/ci.yml.j2"), ci).unwrap();
+    fs::write(
+        project.join(".tpl3k/project.toml"),
+        "[[layers]]\nsrc = \"../tpl\"\n",
+    )
+    .unwrap();
+    tpl3k(&project, &["sync"]);
+    let steps = "    - run: \"setup\"\n";
+    assert_eq!(
+        read(&project, "ci.yml"),
+        format!("jobs:\n  test:\n{steps}  lint:\n{steps}")
+    );
+    // Never generated themselves.
+    assert!(!project.join("jobs").exists() && !project.join("ci").exists());
+}
