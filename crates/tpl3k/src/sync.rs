@@ -232,7 +232,8 @@ pub fn prepare(
             }
         }
         if synced {
-            let first = locked.is_none();
+            // Another template under the layer's name: generated for the first time.
+            let first = locked.is_none_or(|l| l.src != layer.src);
             let env = vec![
                 ("TPL3K_LAYER", layer.name().to_owned()),
                 ("TPL3K_FIRST", first.to_string()),
@@ -271,7 +272,9 @@ pub fn prepare(
         })
         .collect();
     if run && !(before.is_empty() && after.is_empty()) {
-        trust(before.iter().chain(&after), git.trust)?;
+        // With the hooks that may run: none refused once a `before` command ran.
+        let maybe = hooks.iter().flat_map(|(_, _, runs)| runs);
+        trust(before.iter().chain(&after).chain(maybe), git.trust)?;
     }
     if run && !before.is_empty() {
         let paths = plan::paths(&targets, &old);
