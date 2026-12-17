@@ -98,6 +98,15 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   `layers` is reserved. The lock keeps each layer's exports, so that a base
   rendered again from the lock sees what the earlier layers gave.
 
+- Renamed names (#148): one list of old and new names (`RENAMED`,
+  `crates/tpl3k-core/src/error.rs`), read when a template or the project's
+  manifest has an unknown name: `[computed] is now [variables]`. One line
+  per rename, no error of its own. An entry stays for a major version:
+  a name renamed in 2.0.0 leaves the list in 3.0.0; those of the alpha in
+  2.0.0. After 1.0.0, a rename is a breaking change, so the users who
+  upgrade need the message more than during the alpha.
+  Rejected: a message per rename (code to keep), no message at all (the
+  error lists the new name, but not that it is the same thing).
 - `[shared]` (#142): the project's answers shared by its layers. It was
   `[vars]`, a name too close to a template's `[variables]` for answers; a
   manifest with `[vars]` is refused with the new name (alpha). Rejected:
