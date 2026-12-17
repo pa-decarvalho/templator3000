@@ -466,3 +466,59 @@ fn the_template_changes_the_case_of_a_name() {
     assert_eq!(names, ["README.md"]);
     assert_eq!(tpl3k(p, &["sync"]), "Up to date.\n");
 }
+
+#[test]
+fn hooks_run_after_a_sync_that_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tpl, project) = (dir.path().join("tpl"), dir.path().join("project"));
+    fs::create_dir_all(tpl.join("template")).unwrap();
+    fs::create_dir_all(tpl.join(".tpl3k")).unwrap();
+    fs::create_dir_all(project.join(".tpl3k")).unwrap();
+    let spec = "[template]\nname = \"t\"\n[questions.word]\ntype = \"string\"\n\
+                [[hooks]]\ncommand = \"echo first> first.txt\"\non = \"generate\"\n\
+                [[hooks]]\ncommand = \"echo {{ word }}>> log.txt\"\n\
+                [[hooks]]\ncommand = \"echo never> never.txt\"\nwhen = \"{{ false }}\"\n";
+    fs::write(tpl.join(".tpl3k/template.toml"), spec).unwrap();
+    fs::write(tpl.join("template/a.txt"), "1\n").unwrap();
+    let manifest = "[[layers]]\nsrc = \"../tpl\"\n[layers.answers]\nword = \"synced\"\n";
+    fs::write(project.join(".tpl3k/project.toml"), manifest).unwrap();
+    let run = |args: &[&str], code: i32| {
+        let out = Command::cargo_bin("tpl3k")
+            .unwrap()
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", dir.path().join("config"))
+            .args(args)
+            .assert()
+            .code(code);
+        String::from_utf8(out.get_output().stdout.clone()).unwrap()
+    };
+
+    // Not trusted: nothing written.
+    run(&["sync"], 1);
+    assert!(!project.join("a.txt").exists());
+    let out = run(&["sync", "--dry-run"], 0);
+    assert!(
+        out.contains("command   tpl, hook: echo synced>> log.txt\n"),
+        "{out}"
+    );
+
+    let out = run(&["--trust", "sync"], 0);
+    assert!(out.contains("run       echo first> first.txt\n"), "{out}");
+    assert_eq!(read(&project, "first.txt").trim(), "first");
+    assert_eq!(read(&project, "log.txt").trim(), "synced");
+    assert!(!project.join("never.txt").exists());
+
+    // Nothing written: no hook, and no trust needed.
+    assert_eq!(run(&["sync"], 0), "Up to date.\n");
+
+    // A new version of the file: the sync hooks only.
+    fs::write(tpl.join("template/a.txt"), "2\n").unwrap();
+    fs::remove_file(project.join("first.txt")).unwrap();
+    run(&["--trust", "sync"], 0);
+    assert!(!project.join("first.txt").exists());
+    let log = read(&project, "log.txt");
+    assert_eq!(
+        log.lines().map(str::trim).collect::<Vec<_>>(),
+        ["synced", "synced"]
+    );
+}

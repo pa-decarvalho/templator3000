@@ -35,6 +35,9 @@ pub struct TemplateSpec {
     /// Commands run when a project goes from a version below theirs to theirs or later.
     #[serde(default)]
     pub migrations: Vec<Migration>,
+    /// Commands run after a sync that wrote the layer's files, in order.
+    #[serde(default)]
+    pub hooks: Vec<Hook>,
     /// The keys of `files` that can be a glob.
     #[serde(skip)]
     globs: BTreeMap<String, GlobMatcher>,
@@ -60,6 +63,8 @@ struct Part {
     files: IndexMap<String, TemplateFileRule>,
     #[serde(default)]
     migrations: Vec<Migration>,
+    #[serde(default)]
+    hooks: Vec<Hook>,
 }
 
 /// A template's manifest, and the folder of the files that complete it.
@@ -150,6 +155,27 @@ pub struct Migration {
     /// Rendered with the answers, run after the files are written.
     #[serde(default)]
     pub after: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hook {
+    /// Rendered with the answers.
+    pub command: String,
+    /// Rendered: the hook runs only when it gives `true`.
+    pub when: Option<String>,
+    #[serde(default)]
+    pub on: HookOn,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HookOn {
+    /// After each sync that wrote a file of the layer, the first one included.
+    #[default]
+    Sync,
+    /// After the layer's first sync only.
+    Generate,
 }
 
 impl Migration {
@@ -333,6 +359,13 @@ impl TemplateSpec {
                 crate::render::check_syntax(command).map_err(|e| bad(&e))?;
             }
         }
+        for (i, hook) in spec.hooks.iter().enumerate() {
+            let bad = |e: minijinja::Error| Error::InvalidTemplate(format!("hooks[{i}]: {e}"));
+            crate::render::check_syntax(&hook.command).map_err(bad)?;
+            if let Some(when) = &hook.when {
+                crate::render::check_syntax(when).map_err(bad)?;
+            }
+        }
         if let Some(check) = spec.checks.iter().find(|c| c.error.trim().is_empty()) {
             let at = &check.at;
             return Err(Error::InvalidTemplate(format!("{at} has an empty `error`")));
@@ -420,6 +453,7 @@ impl TemplateSpec {
             name_checks(&mut part.checks, &path);
             self.checks.append(&mut part.checks);
             self.migrations.append(&mut part.migrations);
+            self.hooks.append(&mut part.hooks);
         }
         Ok(from)
     }

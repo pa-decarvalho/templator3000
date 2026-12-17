@@ -30,7 +30,7 @@ struct Cli {
     /// When to color the output
     #[arg(long, global = true, default_value = "auto")]
     color: ColorChoice,
-    /// Let the templates run their migrations' commands, even if not in trusted_sources
+    /// Let the templates run their commands (migrations, hooks), even if not in trusted_sources
     #[arg(long, global = true)]
     trust: bool,
     /// Output format of status, outdated and check

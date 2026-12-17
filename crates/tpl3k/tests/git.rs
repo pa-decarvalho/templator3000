@@ -532,7 +532,7 @@ fn migrations_run_between_releases() {
     .unwrap();
     let (out, _) = tpl3k_in(&project, &config, &["sync", "--dry-run"], 0);
     assert!(
-        out.contains(&format!("migrate   tpl 2.0.0, before: {mv}\n")),
+        out.contains(&format!("command   tpl, migration 2.0.0, before: {mv}\n")),
         "{out}"
     );
     assert!(project.join("app.py").exists());
