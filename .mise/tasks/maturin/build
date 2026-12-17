@@ -9,7 +9,10 @@ rustup target add "$target"
 # A static musl binary runs on any Linux: tagged for both pips, glibc's (manylinux) and musl's.
 compat=
 [[ $target == *linux-musl ]] && compat="--compatibility manylinux_2_17 musllinux_1_2"
-# A Mac wheel from Linux (#157): zig links it, maturin sets the minimum macOS.
-[[ $target == *apple* && $host != *apple* ]] && compat=--zig
+# A Mac wheel from Linux (#157): zig links it, with the minimum macOS of cargo:build's binary.
+if [[ $target == *apple* && $host != *apple* ]]; then
+  compat=--zig
+  export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-$([[ $target == aarch64* ]] && echo 11.0 || echo 10.12)}
+fi
 # shellcheck disable=SC2086 # $compat is several words, one or none
 maturin build --release --locked --target "$target" --out wheels $compat
