@@ -53,7 +53,7 @@ version = "^1.0.0"
 
 ```toml
 # python: .tpl3k/template.toml
-[computed]
+[variables]
 package_name = "{{ project_name | replace('-', '_') }}"
 
 [exports]

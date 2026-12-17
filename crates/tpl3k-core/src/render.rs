@@ -10,7 +10,7 @@ use minijinja::{Environment, ErrorKind, UndefinedBehavior};
 use crate::Error;
 use crate::model::{FileEntry, TemplateSpec, Tree};
 
-/// The answers, the earlier layers' exports and the computed values.
+/// The answers, the earlier layers' exports and the template's variables.
 fn context(
     env: &Environment,
     spec: &TemplateSpec,
@@ -19,8 +19,8 @@ fn context(
 ) -> Result<toml::Table, Error> {
     let mut ctx = answers.clone();
     ctx.insert("layers".to_owned(), layers.clone().into());
-    for (name, expr) in &spec.computed {
-        let value = eval(env, expr, &ctx, &format!("computed.{name}"))?;
+    for (name, value) in &spec.variables {
+        let value = eval_value(env, value, &ctx, &format!("variables.{name}"))?;
         ctx.insert(name.clone(), value);
     }
     Ok(ctx)
@@ -322,7 +322,35 @@ fn env() -> Environment<'static> {
     env
 }
 
-/// `"{{ expr }}"` alone is evaluated as an expression and keeps its type (a computed `false`
+/// A variable's value: its texts evaluated, also inside lists and tables; a date as its text,
+/// which the engine would not see as one; the rest as is.
+fn eval_value(
+    env: &Environment,
+    value: &toml::Value,
+    ctx: &toml::Table,
+    at: &str,
+) -> Result<toml::Value, Error> {
+    Ok(match value {
+        toml::Value::String(text) => eval(env, text, ctx, at)?,
+        toml::Value::Array(items) => toml::Value::Array(
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, v)| eval_value(env, v, ctx, &format!("{at}[{i}]")))
+                .collect::<Result<_, _>>()?,
+        ),
+        toml::Value::Table(table) => toml::Value::Table(
+            table
+                .iter()
+                .map(|(k, v)| Ok((k.clone(), eval_value(env, v, ctx, &format!("{at}.{k}"))?)))
+                .collect::<Result<_, Error>>()?,
+        ),
+        toml::Value::Datetime(date) => date.to_string().into(),
+        other => other.clone(),
+    })
+}
+
+/// `"{{ expr }}"` alone is evaluated as an expression and keeps its type (a variable's `false`
 /// stays false); any other text renders to a string.
 fn eval(env: &Environment, text: &str, ctx: &toml::Table, at: &str) -> Result<toml::Value, Error> {
     let inner = text
@@ -385,7 +413,7 @@ mod tests {
     #[test]
     fn exports_reach_the_later_layers() {
         let first = TemplateSpec::parse(
-            "[template]\nname = \"py\"\n[computed]\npkg = \"my_app\"\n[exports]\npkg = \"{{ pkg }}\"\n",
+            "[template]\nname = \"py\"\n[variables]\npkg = \"my_app\"\n[exports]\npkg = \"{{ pkg }}\"\n",
         )
         .unwrap();
         let (_, exports) = super::render(
@@ -406,7 +434,7 @@ mod tests {
         // A layer that is not before this one: an error.
         let r = super::render(&ci, &files, &toml::Table::new(), &toml::Table::new());
         assert!(matches!(r, Err(Error::Render { .. })), "{r:?}");
-        let reserved = "[template]\nname = \"t\"\n[computed]\nlayers = \"x\"\n";
+        let reserved = "[template]\nname = \"t\"\n[variables]\nlayers = \"x\"\n";
         assert!(matches!(
             TemplateSpec::parse(reserved),
             Err(Error::InvalidTemplate(_))
@@ -417,7 +445,7 @@ mod tests {
 [template]
 name = "t"
 
-[computed]
+[variables]
 package = "{{ name | replace('-', '_') }}"
 module = "{{ package }}.cli"
 
@@ -475,14 +503,29 @@ when = "{{ click }}"
     }
 
     #[test]
-    fn computed_values_keep_their_type() {
+    fn variables_keep_their_type() {
         let spec = TemplateSpec::parse(
-            "[template]\nname = \"t\"\n[computed]\nlib = \"{{ not click }}\"\nn = \"{{ 1 + 1 }}\"\n",
+            "[template]\nname = \"t\"\n[variables]\nlib = \"{{ not click }}\"\nn = \"{{ 1 + 1 }}\"\n\
+             port = 8080\nday = 2024-01-01\nall = [\"{{ n }}\", { lib = \"{{ lib }}\", n = \"n={{ n }}\" }]\n",
         )
         .unwrap();
-        let files = tree(&[("x.j2", "{% if lib %}lib{% endif %}{{ n * 2 }}")]);
+        let files = tree(&[(
+            "x.j2",
+            "{% if lib %}lib{% endif %}{{ n * 2 }} {{ port + 1 }} {{ all[0] + 1 }} {{ all[1] }} {{ day }}",
+        )]);
         let out = render(&spec, &files, &answers(true)).unwrap();
-        assert_eq!(text(&out, "x"), "4");
+        assert_eq!(
+            text(&out, "x"),
+            "4 8081 3 {'lib': False, 'n': 'n=2'} 2024-01-01"
+        );
+
+        let bad = "[template]\nname = \"t\"\n[variables]\nall = [1, { a = \"x{{ nope }}\" }]\n";
+        let bad = TemplateSpec::parse(bad).unwrap();
+        let e = render(&bad, &files, &answers(true)).unwrap_err();
+        assert!(
+            matches!(&e, Error::Render { at, .. } if at == "variables.all[1].a"),
+            "{e:?}"
+        );
     }
 
     #[test]
@@ -584,7 +627,7 @@ when = "{{ click }}"
     fn checks_refuse_answers_together() {
         let check = |checks: &str, answers: &str| {
             let spec = format!(
-                "[template]\nname = \"t\"\n[computed]\non_github = \"{{{{ ci == 'github' }}}}\"\n{checks}"
+                "[template]\nname = \"t\"\n[variables]\non_github = \"{{{{ ci == 'github' }}}}\"\n{checks}"
             );
             let spec = TemplateSpec::parse(&spec).unwrap();
             let layers = toml::from_str("a = { x = 1 }").unwrap();

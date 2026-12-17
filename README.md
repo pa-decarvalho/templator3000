@@ -150,7 +150,7 @@ default = "my-app"
 type = "bool"
 default = false
 
-[computed]             # never asked
+[variables]            # never asked: a value, or a text with {{ }}
 package_name = "{{ project_name | replace('-', '_') }}"
 
 [files."src/{{ package_name }}/cli.py"]
