@@ -227,9 +227,41 @@ The list is read before `when`, so it must exist even when `when` is false.
 Each name between two `/` is rendered alone: a tag cannot start in one and
 end in the next.
 
-The engine is sandboxed: no `include` of other files, no environment
-variables, and an undefined variable is an error. A value that is only
-`{{ expr }}` keeps its type: a variable's `false` stays false.
+The engine is sandboxed: no environment variables, and an undefined variable
+is an error. A value that is only `{{ expr }}` keeps its type: a variable's
+`false` stays false.
+
+### Parts several files share
+
+A part written once, in `.tpl3k/includes/`, and used by several files with
+`{% include %}`, or its macros with `{% import %}`:
+
+```jinja
+{# .tpl3k/includes/ci/setup.yml #}
+      - uses: actions/checkout@v6
+      - run: uv sync
+
+{# .tpl3k/includes/jobs.j2 #}
+{% macro job(name, command) %}
+  {{ name }}:
+    steps:
+{% include "ci/setup.yml" %}
+      - run: {{ command }}
+{% endmacro %}
+
+{# template/.github/workflows/ci.yml.j2 #}
+{% import "jobs.j2" as jobs %}
+jobs:
+{{ jobs.job("test", "task test") }}
+{{ jobs.job("lint", "task lint") }}
+```
+
+A part is named by its path in `.tpl3k/includes/`. It sees the same answers
+and variables as the file that includes it, and is never generated itself.
+Only these files can be included: nothing outside the template, nothing of
+`template/`. A `tpl3k` older than 0.13 finds nothing to include there: set
+`min_tool_version`. A part is a UTF-8 text file: another one, as a
+`.DS_Store`, is left out.
 
 `[variables]` replaces `[computed]`, which accepted only texts: a template
 that still has `[computed]` is refused, with the new name.

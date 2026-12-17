@@ -33,7 +33,7 @@ pub fn check_answers(
     answers: &toml::Table,
     layers: &toml::Table,
 ) -> Result<(), Error> {
-    let env = env();
+    let env = env_for(spec);
     let ctx = context(&env, spec, answers, layers)?;
     let mut reasons = Vec::new();
     for check in &spec.checks {
@@ -65,7 +65,7 @@ pub fn render(
     answers: &toml::Table,
     layers: &toml::Table,
 ) -> Result<(Tree, toml::Table), Error> {
-    let env = env();
+    let env = env_for(spec);
     let ctx = context(&env, spec, answers, layers)?;
     let mut exports = toml::Table::new();
     for (name, expr) in &spec.exports {
@@ -166,7 +166,7 @@ pub fn migrations(
         return Ok(Vec::new());
     }
     due.sort_by(|a, b| a.0.cmp(&b.0));
-    let env = env();
+    let env = env_for(spec);
     let ctx = context(&env, spec, answers, layers)?;
     let render_all = |commands: &[String], at: &str| -> Result<Vec<String>, Error> {
         commands
@@ -206,7 +206,7 @@ pub fn message(
     let Some(text) = text else {
         return Ok(None);
     };
-    let env = env();
+    let env = env_for(spec);
     let ctx = context(&env, spec, answers, layers)?;
     let text = render_str(&env, text, &ctx, at)?;
     Ok(Some(text.trim().to_owned()).filter(|t| !t.is_empty()))
@@ -223,7 +223,7 @@ pub fn hooks(
     if spec.hooks.is_empty() {
         return Ok(Vec::new());
     }
-    let env = env();
+    let env = env_for(spec);
     let ctx = context(&env, spec, answers, layers)?;
     let mut commands = Vec::new();
     for (i, hook) in spec.hooks.iter().enumerate() {
@@ -419,11 +419,25 @@ fn render_path(
     Ok(Some(path))
 }
 
-/// No loader (templates cannot read other files) and no access to the environment: the
-/// engine sees the answers only. Undefined variables are errors, not empty strings.
+/// `env`, with the template's includes: `{% include %}` and `{% import %}` find only them, by
+/// their path in `.tpl3k/includes/`, from memory. No other file can be read: not the disk,
+/// not the user's files, not the template's own `template/`.
+fn env_for(spec: &TemplateSpec) -> Environment<'static> {
+    let mut env = env();
+    if !spec.includes.is_empty() {
+        let includes = spec.includes.clone();
+        env.set_loader(move |name| Ok(includes.get(name).cloned()));
+    }
+    env
+}
+
+/// No loader (only `env_for` adds the template's includes) and no access to the environment:
+/// the engine sees the answers only. Undefined variables are errors, not empty strings.
 fn env() -> Environment<'static> {
     let mut env = Environment::new();
     env.set_undefined_behavior(UndefinedBehavior::Strict);
+    // By its name, MiniJinja would quote what an included `.yml` or `.json` prints: never.
+    env.set_auto_escape_callback(|_| minijinja::AutoEscape::None);
     env.set_syntax(
         SyntaxConfig::builder()
             .keep_trailing_newline(true)
@@ -537,6 +551,57 @@ mod tests {
     /// A first layer: no earlier exports.
     fn render(spec: &TemplateSpec, files: &Tree, answers: &toml::Table) -> Result<Tree, Error> {
         super::render(spec, files, answers, &toml::Table::new()).map(|(tree, _)| tree)
+    }
+
+    #[test]
+    fn includes_come_from_memory_only() {
+        let mut spec = TemplateSpec::parse("[template]\nname = \"t\"\n").unwrap();
+        spec.includes = [
+            (
+                "steps.yml".to_owned(),
+                "- run: {{ tool }} sync\n".to_owned(),
+            ),
+            (
+                "macros.j2".to_owned(),
+                "{% macro job(n) %}job-{{ n }}{% endmacro %}".to_owned(),
+            ),
+        ]
+        .into();
+        let answers: toml::Table = [("tool".to_owned(), "uv".into())].into_iter().collect();
+        let one_with = |spec: &TemplateSpec, text: &str| {
+            let entry = FileEntry {
+                content: text.as_bytes().to_vec(),
+                executable: false,
+                source: "a.j2".to_owned(),
+            };
+            let files: Tree = [("a.j2".to_owned(), entry)].into();
+            render(spec, &files, &answers)
+                .map(|t| String::from_utf8(t["a"].content.clone()).unwrap())
+        };
+        let one = |text: &str| one_with(&spec, text);
+        assert_eq!(
+            one("steps:\n{% include \"steps.yml\" %}").unwrap(),
+            "steps:\n- run: uv sync\n"
+        );
+        let import = "{% import \"macros.j2\" as m %}{{ m.job(1) }}";
+        assert_eq!(one(import).unwrap(), "job-1");
+        // Nothing else: a path out of the folder, the disk, the template's own files.
+        for name in [
+            "../template.toml",
+            "/etc/hosts",
+            "a.j2",
+            "./steps.yml",
+            "missing",
+        ] {
+            assert!(one(&format!("{{% include {name:?} %}}")).is_err(), "{name}");
+        }
+        // A part that includes itself: an error, not a loop without end.
+        spec.includes
+            .insert("loop.j2".to_owned(), "{% include \"loop.j2\" %}".to_owned());
+        assert!(one_with(&spec, "{% include \"loop.j2\" %}").is_err());
+        // Without includes, as before: nothing to include.
+        spec.includes.clear();
+        assert!(one_with(&spec, "{% include \"steps.yml\" %}").is_err());
     }
 
     #[test]

@@ -38,6 +38,10 @@ pub struct TemplateSpec {
     /// Commands run after a sync that wrote the layer's files, in order.
     #[serde(default)]
     pub hooks: Vec<Hook>,
+    /// The files of `INCLUDES`, by path in it: what `{% include %}` and `{% import %}` read,
+    /// from memory only. Set by the reader, after `parse_with`.
+    #[serde(skip)]
+    pub includes: BTreeMap<String, String>,
     /// The keys of `files` that can be a glob.
     #[serde(skip)]
     globs: BTreeMap<String, GlobMatcher>,
@@ -70,6 +74,8 @@ struct Part {
 /// A template's manifest, and the folder of the files that complete it.
 pub const TEMPLATE: &str = ".tpl3k/template.toml";
 pub const PARTS: &str = ".tpl3k/template.d";
+/// The folder of the parts the template's files include or import, never generated.
+pub const INCLUDES: &str = ".tpl3k/includes";
 
 /// Whether the template's manifest reads `path`: a `.toml` file directly in `PARTS`.
 pub fn is_part(path: &str) -> bool {

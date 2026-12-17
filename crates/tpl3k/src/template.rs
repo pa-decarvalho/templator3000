@@ -14,7 +14,8 @@ pub fn read(src: &Path) -> Result<(TemplateSpec, Tree)> {
     let text = fs::read_to_string(&spec_path)
         .into_diagnostic()
         .wrap_err_with(|| format!("cannot read {}", spec_path.display()))?;
-    let spec = TemplateSpec::parse_with(&text, parts(src)?)?;
+    let mut spec = TemplateSpec::parse_with(&text, parts(src)?)?;
+    spec.includes = includes(src)?;
     let root = src.join(&spec.template.folder);
     let mut tree = Tree::new();
     if root.try_exists().into_diagnostic()? {
@@ -35,6 +36,7 @@ pub fn not_a_folder(path: &str) -> miette::Report {
 fn parts(src: &Path) -> Result<BTreeMap<String, String>> {
     let mut parts = BTreeMap::new();
     let dir = src.join(model::PARTS);
+    no_link(src)?;
     let cannot_read = |path: &Path| format!("cannot read {}", path.display());
     // Not followed: Git would not read a link, and one that leads nowhere is not "no folder".
     match fs::symlink_metadata(&dir) {
@@ -59,6 +61,39 @@ fn parts(src: &Path) -> Result<BTreeMap<String, String>> {
         parts.insert(name, text.wrap_err_with(|| cannot_read(&path))?);
     }
     Ok(parts)
+}
+
+/// The files of `.tpl3k/includes/`, by path in it.
+fn includes(src: &Path) -> Result<BTreeMap<String, String>> {
+    let dir = src.join(model::INCLUDES);
+    no_link(src)?;
+    // Not followed: Git would not read a link.
+    match fs::symlink_metadata(&dir) {
+        Ok(kind) if kind.is_dir() => {}
+        Ok(_) => return Err(not_a_folder(&dir.display().to_string())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => {
+            return Err(e)
+                .into_diagnostic()
+                .wrap_err_with(|| format!("cannot read {}", dir.display()));
+        }
+    }
+    let mut tree = Tree::new();
+    walk(&dir, &dir, &mut tree).wrap_err_with(|| format!("cannot read {}", dir.display()))?;
+    // Not text, as a `.DS_Store`: no part.
+    Ok(tree
+        .into_iter()
+        .filter_map(|(path, entry)| Some((path, String::from_utf8(entry.content).ok()?)))
+        .collect())
+}
+
+/// Refuses a `.tpl3k` that is a link: what is under it would be read from elsewhere.
+fn no_link(src: &Path) -> Result<()> {
+    let dir = src.join(".tpl3k");
+    match fs::symlink_metadata(&dir) {
+        Ok(kind) if kind.is_symlink() => Err(not_a_folder(&dir.display().to_string())),
+        _ => Ok(()),
+    }
 }
 
 /// An error, never an empty template: a sync would delete the project's files.
