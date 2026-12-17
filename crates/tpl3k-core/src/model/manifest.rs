@@ -15,7 +15,7 @@ use crate::Error;
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     #[serde(default)]
-    pub vars: toml::Table,
+    pub shared: toml::Table,
     #[serde(default)]
     pub layers: Vec<Layer>,
     /// Keyed by glob on the generated paths, in order: the last match wins.
@@ -82,6 +82,9 @@ pub struct ManifestFile {
 impl ManifestFile {
     pub fn parse(text: &str) -> Result<Self, Error> {
         let doc: DocumentMut = text.parse()?;
+        if doc.contains_key("vars") {
+            return Err(Error::OldVars);
+        }
         let manifest: Manifest = toml::from_str(text)?;
         let mut names = HashSet::new();
         for layer in &manifest.layers {
@@ -102,7 +105,7 @@ impl ManifestFile {
             "# tpl3k manifest: the templates (layers) of this project, in order, and their answers.\n\
              # Edit it, then run `tpl3k sync`.\n\n\
              # Shared values, visible to every layer that declares a question with the same name\n\
-             [vars]\n",
+             [shared]\n",
         );
         if let Some(src) = src {
             text += &format!("\n[[layers]]\nsrc = {}\n", toml_edit::Value::from(src));
@@ -240,8 +243,8 @@ impl ManifestFile {
                 None => about,
             };
             let key = toml_edit::Key::new(name);
-            let answer = match (self.manifest.vars.get(name), &q.default) {
-                (Some(var), _) => format!("{key} = {}  # from [vars]", one_line(var)),
+            let answer = match (self.manifest.shared.get(name), &q.default) {
+                (Some(var), _) => format!("{key} = {}  # from [shared]", one_line(var)),
                 (None, Some(default)) => format!("{key} = {}", one_line(default)),
                 (None, None) => {
                     let kind = format!("{:?}", q.kind).to_lowercase();
@@ -317,17 +320,18 @@ impl ManifestFile {
         *self = Self::parse(&out).expect("whole blocks were removed");
     }
 
-    /// Sets a value of `[vars]`, the rest untouched.
-    pub fn set_var(&mut self, key: &str, value: &toml::Value) {
-        if self.doc.get("vars").is_none() {
-            self.append("\n[vars]\n").expect("no vars yet");
+    /// Sets a value of `[shared]`, the rest untouched.
+    pub fn set_shared(&mut self, key: &str, value: &toml::Value) {
+        if self.doc.get("shared").is_none() {
+            self.append("\n[shared]\n").expect("no shared yet");
         }
         let edited: toml_edit::Value = value.to_string().parse().expect("a TOML value");
-        let vars = &mut self.doc["vars"];
-        vars.as_table_like_mut()
-            .expect("[vars] is a table")
+        let shared = &mut self.doc["shared"];
+        shared
+            .as_table_like_mut()
+            .expect("[shared] is a table")
             .insert(key, toml_edit::value(edited));
-        self.manifest.vars.insert(key.to_owned(), value.clone());
+        self.manifest.shared.insert(key.to_owned(), value.clone());
     }
 
     /// The layer's table: `[[layers]]`, or an inline `layers = [{ ... }]` (`true`), whose
@@ -451,7 +455,7 @@ mod tests {
     use super::*;
 
     const EXAMPLE: &str = r#"# Shared values, visible to every layer that declares a question with the same name
-[vars]
+[shared]
 project_name = "my-app"
 owner_group = "infra"
 
@@ -493,7 +497,7 @@ strategy = "ignore"
         let names: Vec<_> = m.layers.iter().map(Layer::name).collect();
         assert_eq!(names, ["base", "python", "ci"]);
         assert_eq!(m.layers[1].answers["use_click"].as_bool(), Some(true));
-        assert_eq!(m.vars["project_name"].as_str(), Some("my-app"));
+        assert_eq!(m.shared["project_name"].as_str(), Some("my-app"));
         assert_eq!(m.files["README.md"].strategy, Some(Strategy::CreateOnly));
     }
 
@@ -505,6 +509,8 @@ strategy = "ignore"
         assert!(matches!(ManifestFile::parse(refs), Err(Error::LayerRef(_))));
         let typo = "[[layers]]\nsrc = \"x\"\nverison = \"1\"\n";
         assert!(matches!(ManifestFile::parse(typo), Err(Error::Manifest(_))));
+        let old = "[vars]\nx = 1\n";
+        assert!(matches!(ManifestFile::parse(old), Err(Error::OldVars)));
         let strategy = "[files.\"a\"]\nstrategy = \"replace\"\n";
         assert!(ManifestFile::parse(strategy).is_err());
     }
@@ -589,7 +595,7 @@ default = { x = 1 }
 "#;
         let spec = TemplateSpec::parse(spec).unwrap();
         let mut m = ManifestFile::parse(
-            "[vars]\nowner = \"us\"\n[[layers]]\nsrc = \"a\"\n# mine\n[files.x]\nstrategy = \"merge\"\n# last\n",
+            "[shared]\nowner = \"us\"\n[[layers]]\nsrc = \"a\"\n# mine\n[files.x]\nstrategy = \"merge\"\n# last\n",
         )
         .unwrap();
         let before = m.to_string();
@@ -601,7 +607,7 @@ default = { x = 1 }
         assert!(
             text.contains(
                 "\n# CI platform (\"github\", \"none\")\n# ci =  # required: choice\n\n\
-                 # Only when {{ ci == 'github' }}\n# owner = \"us\"  # from [vars]\n\n# One\n#\n# tw o\n"
+                 # Only when {{ ci == 'github' }}\n# owner = \"us\"  # from [shared]\n\n# One\n#\n# tw o\n"
             ),
             "{text}"
         );
@@ -631,12 +637,12 @@ default = { x = 1 }
         m.set_answer(1, "other", &value);
         assert_eq!(m.manifest().layers[1].answers.len(), 2);
 
-        // `[vars]` is not created between a layer and its comments.
+        // `[shared]` is not created between a layer and its comments.
         let alone = text.split_once("[[layers]]").unwrap().1;
         let alone = format!("[[layers]]{alone}");
         let mut m = ManifestFile::parse(&alone).unwrap();
-        m.set_var("x", &toml::Value::from(1));
-        assert_eq!(m.to_string(), format!("{alone}\n[vars]\nx = 1\n"));
+        m.set_shared("x", &toml::Value::from(1));
+        assert_eq!(m.to_string(), format!("{alone}\n[shared]\nx = 1\n"));
 
         // Removing a layer takes its questions, and nothing of the others.
         for set in [false, true] {
@@ -674,14 +680,14 @@ default = { x = 1 }
     }
 
     #[test]
-    fn add_remove_and_vars_keep_the_rest() {
-        let text = "# mine\n[vars]\nx = 1 # kept\n\n[[layers]]\nsrc = \"../a\"\n";
+    fn add_remove_and_shared_keep_the_rest() {
+        let text = "# mine\n[shared]\nx = 1 # kept\n\n[[layers]]\nsrc = \"../a\"\n";
         let mut m = ManifestFile::parse(text).unwrap();
         m.add_layer("../b", Some("bee"), Some("^1")).unwrap();
-        m.set_var("y", &toml::Value::from("z"));
+        m.set_shared("y", &toml::Value::from("z"));
         let out = m.to_string();
         assert!(
-            out.starts_with("# mine\n[vars]\nx = 1 # kept\ny = \"z\"\n"),
+            out.starts_with("# mine\n[shared]\nx = 1 # kept\ny = \"z\"\n"),
             "{out}"
         );
         assert!(

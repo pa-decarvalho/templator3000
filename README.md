@@ -91,7 +91,7 @@ conflict is open.
 | `sync` | Bring the project in line with the manifest. `--dry-run`, `--no-input`, `--layer <name>` |
 | `add <src>` | Add a layer (`--name`, `--version`; a Git release gets `^X.Y.Z`), ask its questions, then sync |
 | `remove <name>` | Remove a layer, then sync: its unchanged files are deleted, the changed ones kept |
-| `set <layer>.<key>=<value>` | Change an answer (`vars.<key>` for `[vars]`), then sync; the value is TOML, else text |
+| `set <layer>.<key>=<value>` | Change an answer (`shared.<key>` for `[shared]`), then sync; the value is TOML, else text |
 | `diff [<path>]` | Show what a sync would change |
 | `status` | Each generated file: unchanged, changed, deleted or in conflict |
 | `resolve <path>` | Mark a conflict as resolved |
@@ -113,7 +113,7 @@ A project that already exists, made with Copier or by hand:
 `.tpl3k/project.toml`:
 
 ```toml
-[vars]                 # answers shared by every template that asks them
+[shared]               # answers shared by every template that asks them
 project_name = "my-app"
 
 [[layers]]

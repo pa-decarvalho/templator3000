@@ -121,7 +121,7 @@ when = "{{ use_docker }}"   # the answers of the questions before it
 When `when` gives `false`, the question is not asked: its value is its
 default, and without one the variable does not exist, so using it is an
 error. Write `{{ registry if use_docker else '' }}` in a file or a
-`[variables]` value. An answer already in the project, or in its `[vars]`,
+`[variables]` value. An answer already in the project, or in its `[shared]`,
 is ignored and left there: it is used again once the question is back.
 `init --no-sync` shows the condition above the question.
 
@@ -148,7 +148,7 @@ In a project, answers that must change together are changed in
 ## Several layers
 
 A project can stack templates. A question of the same name in several of
-them gets one answer from the project's `[vars]`. A value one template
+them gets one answer from the project's `[shared]`. A value one template
 gives the others goes in its `[exports]`: the templates after it in the
 project's manifest read it as `layers.<name>.<key>`, in files, paths,
 `[variables]` and `when`. Reading a layer that is not before this one is an

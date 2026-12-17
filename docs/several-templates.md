@@ -9,7 +9,7 @@ run by tpl3k's own tests.
 ```console
 $ tpl3k init --project web-shop
 $ cd web-shop
-$ tpl3k set vars.project_name=web-shop
+$ tpl3k set shared.project_name=web-shop
 $ tpl3k add https://gitlab.example.com/templates/base
 $ tpl3k add https://gitlab.example.com/templates/python
 $ tpl3k add https://gitlab.example.com/templates/ci
@@ -20,7 +20,7 @@ not ask, and `README.md` is written only once. The manifest:
 
 ```toml
 # .tpl3k/project.toml
-[vars]
+[shared]
 project_name = "web-shop"
 
 [[layers]]

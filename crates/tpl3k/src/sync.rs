@@ -165,7 +165,7 @@ pub fn prepare(
                 value
             };
             let answers =
-                resolve::resolve_answers(&spec, &layer.answers, &manifest.manifest().vars, ask)?;
+                resolve::resolve_answers(&spec, &layer.answers, &manifest.manifest().shared, ask)?;
             match render::check_answers(&spec, &answers, &exported) {
                 // What was typed is not lost with the command: asked again.
                 Err(e @ Error::RefusedAnswers { .. }) if !asked.is_empty() => {
