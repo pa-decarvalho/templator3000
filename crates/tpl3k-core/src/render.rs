@@ -384,7 +384,10 @@ fn eval_expr(
         .and_then(|e| e.eval(Serde(ctx)))
         // An expression gives an undefined value, whatever the behavior set: the text's error.
         .and_then(|v| match v.is_undefined() {
-            true => Err(ErrorKind::UndefinedError.into()),
+            true => Err(minijinja::Error::new(
+                ErrorKind::UndefinedError,
+                format!("{} is undefined", expr.trim()),
+            )),
             false => Ok(v),
         })
         .map_err(|source| Error::Render {
