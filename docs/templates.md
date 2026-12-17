@@ -248,3 +248,45 @@ $ tpl3k render ./my-template /tmp/out
 
 Tag it `X.Y.Z` and push the tag: projects with a range that takes it see it
 in `tpl3k outdated`, and get it with `tpl3k upgrade`.
+
+### Migrations
+
+A release that renames or moves things can carry commands for the projects
+that upgrade to it, as Copier's migrations:
+
+```toml
+# .tpl3k/template.toml
+[[migrations]]
+version = "2.0.0"   # run when a project goes from below 2.0.0 to 2.0.0 or later
+before = ["git mv src/app.py src/{{ package_name }}.py"]   # before the files are written
+after = ["uv run scripts/migrate_config.py"]                # after
+```
+
+- They run at the sync that changes a layer's release (`upgrade`, or a
+  `version` changed in the manifest), by version, each at most once: never at
+  the first generation, and never for a local folder, a branch or a commit
+  without a release tag.
+- The commands are rendered with the answers and the variables, and run at the
+  project's root in the system's shell (`sh -c`, `cmd /C` on Windows), with
+  `TPL3K_VERSION_FROM` and `TPL3K_VERSION_TO`. Write them so that they can run
+  again: a sync stopped by an error runs them again.
+- A file that a `before` command moves, its content unchanged, to a path the
+  new release generates keeps its local changes: tpl3k merges the release
+  into it there, as for a file moved by hand.
+- A command that fails stops the sync. Before: nothing is written. After: the
+  files and the lock are, and tpl3k lists the commands left to run by hand.
+- `sync --dry-run` lists them; `diff` and `check` run nothing.
+
+They run the template's code on the user's machine: only for a source the
+user trusts, `--trust` or `trusted_sources` in `~/.config/tpl3k/config.toml`
+(`$XDG_CONFIG_HOME/tpl3k/config.toml` when set), each a prefix of the
+manifest's `src`:
+
+```toml
+trusted_sources = ["https://github.com/my-org/"]   # end with "/": not my-org-evil/
+```
+
+Else the sync stops before writing anything, and shows the commands.
+
+A `tpl3k` older than migrations refuses the template with "unknown field
+`migrations`": set `min_tool_version` to the release you write it with.

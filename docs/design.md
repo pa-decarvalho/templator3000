@@ -19,21 +19,48 @@ date. It is an alternative to Copier, for three things:
 - Never destructive: a file changed locally is not overwritten silently
   (`overwrite` says it); the worst case is a conflict to fix.
 - Predictable: `sync --dry-run` and `diff` show what would be written.
-- Runs on Linux, macOS and Windows (there, without the executable bit: #11).
+- Runs on Linux, macOS and Windows (there, without the executable bit: #162).
 
 Not in v1:
 
 - Reading a `copier.yml`.
 - A template registry: a source is a Git repository or a local folder, with
   one template in it.
-- Running a template's code by default: hooks, when they come (#11), are off
-  until the user trusts the source, and shown before they run.
+- Running a template's code by default: migrations (#159) and hooks, when they
+  come (#160), run only for a source the user trusts, and are shown before
+  they run.
 - `deep-merge` for YAML: the Rust crates do not keep its comments reliably.
   Each layer writes its own file and one includes the others, see
   [Several templates](several-templates.md).
 
-Planned in #11: migrations between versions of a template, hooks,
-environment variables the project allows.
+Planned: hooks (#160), environment variables the project allows (#161).
+
+### Migrations (#159)
+
+A release's `[[migrations]]` run commands, as Copier's: `version`, then
+`before` (before the files are written) and `after` (after them, and after the
+lock). Rejected: renames declared without commands (`renamed_from`): simpler
+and with no trust needed, but a template can only rename, not convert a file;
+the freedom of a command was preferred.
+
+- Run by the sync that moves a layer from one release to a later one, those
+  above the old release and up to the new one, by version. None at the first
+  sync, nor without a release on both sides (a local folder, a branch, a
+  commit): as Copier, which needs tags.
+- Rendered with the answers; run at the project's root in the system's shell
+  (`sh -c`, `cmd /C`), with `TPL3K_VERSION_FROM` and `TPL3K_VERSION_TO`.
+- Trust: `--trust`, or a prefix of the source in `trusted_sources` of
+  `~/.config/tpl3k/config.toml` (`$XDG_CONFIG_HOME` when set, on every system).
+  Else refused before anything runs or is written, with the commands shown:
+  a migration skipped would leave the project half moved. The same trust will
+  do for hooks (#160).
+- A file a `before` command moved, same content, to a path the new release
+  generates: its lock entry takes that path's source, so the plan follows it
+  as a move by hand (#112) and the 3-way merge keeps the local changes. Else
+  it would be a new file, and a conflict.
+- A failing command stops the sync: before, nothing written; after, the files
+  and the lock are written, the commands left are listed. `--dry-run` lists
+  the commands; `diff` and `check` never run them.
 
 ## Code
 
