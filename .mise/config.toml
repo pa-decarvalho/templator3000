@@ -9,6 +9,9 @@ rust = { version = "1.100.0", components = "rustfmt,clippy" }
 typos = "latest"
 "aqua:robgonnella/releasaurus" = "1.4.1"
 maturin = "1.16.0"
+# Mac binaries and wheels built on Linux (#157).
+zig = "0.17.1"
+"github:rust-cross/cargo-zigbuild" = "0.25.0"
 uv = "0.13.15"
 "pipx:zensical" = "0.1.6"
 

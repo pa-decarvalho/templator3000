@@ -9,5 +9,7 @@ rustup target add "$target"
 # A static musl binary runs on any Linux: tagged for both pips, glibc's (manylinux) and musl's.
 compat=
 [[ $target == *linux-musl ]] && compat="--compatibility manylinux_2_17 musllinux_1_2"
-# shellcheck disable=SC2086 # $compat is several words, or none
+# A Mac wheel from Linux (#157): zig links it, maturin sets the minimum macOS.
+[[ $target == *apple* && $host != *apple* ]] && compat=--zig
+# shellcheck disable=SC2086 # $compat is several words, one or none
 maturin build --release --locked --target "$target" --out wheels $compat
