@@ -357,11 +357,12 @@ The work is in #11.
 - The binaries (`tpl3k-<target>.tar.gz`, `.zip` on Windows, each with its
   `.sha256`) are made by `mise run build` and uploaded by `mise run publish`.
   Linux binaries are static (musl), whatever the distribution's glibc.
-  The Mac ones are built on Linux too (#157), with zig (cargo-zigbuild,
-  `maturin --zig`) and the minimum macOS of a build on a Mac (11.0 on arm64,
-  10.12 on x86_64): GitHub often has no macOS runner, and a cancelled build
-  stopped the whole publication. tpl3k has no C dependency, so zig links it
-  as a Mac would.
+  The Mac binaries and wheels are paused for now (#157): GitHub often has no
+  macOS runner, and a cancelled build stopped the whole publication (0.11.1
+  took three attempts). Their targets are commented out in `publish.yml`;
+  Macs use `cargo install tpl3k`. They come back with a runner GitHub gives,
+  or built on Linux with zig (cargo-zigbuild, `maturin --zig`, tested in
+  #157), which no longer starts the binary before it is published.
 - Pull requests only lint and test, on Linux and Windows. Not on macOS
   (#133, #157): GitHub often has no macOS runner, the maintainer runs
   `mise run test` on a Mac before every pull request, no test has failed

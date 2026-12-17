@@ -34,12 +34,14 @@ jobs:
           # musl: one static binary, whatever the distribution's glibc.
           - x86_64-unknown-linux-musl
           - aarch64-unknown-linux-musl
-          # Built on Linux with zig: GitHub often has no macOS runner (#157).
-          - aarch64-apple-darwin
-          - x86_64-apple-darwin
+          # Paused: GitHub often has no macOS runner, and a cancelled build stopped the whole
+          # publication. Back with a runner that comes, or built on Linux with zig (#157).
+          # - aarch64-apple-darwin
+          # - x86_64-apple-darwin
           - x86_64-pc-windows-msvc
     runs-on: >-
       ${{ contains(matrix.target, 'windows') && 'windows-latest'
+      || contains(matrix.target, 'apple') && 'macos-latest'
       || startsWith(matrix.target, 'aarch64') && 'ubuntu-24.04-arm'
       || 'ubuntu-latest' }}
     timeout-minutes: 30
@@ -48,23 +50,24 @@ jobs:
         shell: bash
     env:
       TARGET: ${{ matrix.target }}
+      # For every runner, though only the macOS ones have a Rust of their own, over which
+      # rustup warns at length. Quoted: rustup wants the string "yes".
+      RUSTUP_INIT_SKIP_PATH_CHECK: "yes"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install_args: >-
-            rust maturin
-            ${{ contains(matrix.target, 'apple') && 'zig github:rust-cross/cargo-zigbuild' || '' }}
-      - if: contains(matrix.target, 'musl')
+          install_args: rust maturin
+      - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
       - run: mise run cargo:build
         env:
-          MISE_TASK_RUN_AUTO_INSTALL: false # what install_args installed
+          MISE_TASK_RUN_AUTO_INSTALL: false # rust only
       - run: mise run maturin:build
         env:
-          MISE_TASK_RUN_AUTO_INSTALL: false # what install_args installed
+          MISE_TASK_RUN_AUTO_INSTALL: false # rust and maturin only
       # Both made, or the build fails: the release pull request sees a missing one.
       - run: ls dist/*.sha256 wheels/*.whl
       - if: github.event_name != 'pull_request'
