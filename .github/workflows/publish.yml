@@ -60,9 +60,14 @@ jobs:
           install_args: rust maturin
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
-      - run: mise run cargo:build maturin:build
+      - run: mise run cargo:build
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: false # rust only
+      - run: mise run maturin:build
         env:
           MISE_TASK_RUN_AUTO_INSTALL: false # rust and maturin only
+      # Both made, or the build fails: the release pull request sees a missing one.
+      - run: ls dist/*.sha256 wheels/*.whl
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
