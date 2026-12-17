@@ -322,7 +322,8 @@ fn env() -> Environment<'static> {
     env
 }
 
-/// A variable's value: its texts evaluated, also inside lists and tables; the rest as is.
+/// A variable's value: its texts evaluated, also inside lists and tables; a date as its text,
+/// which the engine would not see as one; the rest as is.
 fn eval_value(
     env: &Environment,
     value: &toml::Value,
@@ -334,15 +335,17 @@ fn eval_value(
         toml::Value::Array(items) => toml::Value::Array(
             items
                 .iter()
-                .map(|v| eval_value(env, v, ctx, at))
+                .enumerate()
+                .map(|(i, v)| eval_value(env, v, ctx, &format!("{at}[{i}]")))
                 .collect::<Result<_, _>>()?,
         ),
         toml::Value::Table(table) => toml::Value::Table(
             table
                 .iter()
-                .map(|(k, v)| Ok((k.clone(), eval_value(env, v, ctx, at)?)))
+                .map(|(k, v)| Ok((k.clone(), eval_value(env, v, ctx, &format!("{at}.{k}"))?)))
                 .collect::<Result<_, Error>>()?,
         ),
+        toml::Value::Datetime(date) => date.to_string().into(),
         other => other.clone(),
     })
 }
@@ -503,15 +506,23 @@ when = "{{ click }}"
     fn variables_keep_their_type() {
         let spec = TemplateSpec::parse(
             "[template]\nname = \"t\"\n[variables]\nlib = \"{{ not click }}\"\nn = \"{{ 1 + 1 }}\"\n\
-             port = 8080\nall = [\"{{ n }}\", { lib = \"{{ lib }}\", n = \"n={{ n }}\" }]\n",
+             port = 8080\nday = 2024-01-01\nall = [\"{{ n }}\", { lib = \"{{ lib }}\", n = \"n={{ n }}\" }]\n",
         )
         .unwrap();
         let files = tree(&[(
             "x.j2",
-            "{% if lib %}lib{% endif %}{{ n * 2 }} {{ port + 1 }} {{ all[0] + 1 }} {{ all[1] }}",
+            "{% if lib %}lib{% endif %}{{ n * 2 }} {{ port + 1 }} {{ all[0] + 1 }} {{ all[1] }} {{ day }}",
         )]);
         let out = render(&spec, &files, &answers(true)).unwrap();
-        assert_eq!(text(&out, "x"), "4 8081 3 {'lib': False, 'n': 'n=2'}");
+        assert_eq!(
+            text(&out, "x"),
+            "4 8081 3 {'lib': False, 'n': 'n=2'} 2024-01-01"
+        );
+
+        let bad = "[template]\nname = \"t\"\n[variables]\nall = [1, { a = \"{{ nope }}\" }]\n";
+        let bad = TemplateSpec::parse(bad).unwrap();
+        let e = render(&bad, &files, &answers(true)).unwrap_err();
+        assert!(matches!(e, Error::Render { at, .. } if at == "variables.all[1].a"));
     }
 
     #[test]

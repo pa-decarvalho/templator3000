@@ -385,7 +385,9 @@ impl TemplateSpec {
 
 /// A name this tpl3k does not know: it cannot tell a typo from a newer feature.
 fn unknown_help(error: &toml::de::Error) -> Option<&'static str> {
-    if error.message().starts_with("unknown field `computed`") {
+    // Only the top-level tables list `variables`, not a question or a rule's keys.
+    let message = error.message();
+    if message.starts_with("unknown field `computed`") && message.contains("`variables`") {
         return Some("[computed] is now [variables]");
     }
     error.message().starts_with("unknown ").then_some(concat!(
@@ -425,6 +427,8 @@ mod tests {
         let renamed = help("[computed]\nx = \"1\"\n", "").unwrap();
         assert_eq!(renamed, "[computed] is now [variables]");
         assert_eq!(help("", "[computed]\n"), Some(renamed));
+        let key = help("[questions.x]\ntype = \"string\"\ncomputed = 1\n", "").unwrap();
+        assert!(key.contains("newer tpl3k"));
         assert!(help("[questions.x]\ntype = 1\n", "").is_none());
         assert!(help("not toml", "").is_none());
     }
