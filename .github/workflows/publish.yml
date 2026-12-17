@@ -60,7 +60,10 @@ jobs:
           install_args: rust maturin
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
-      - run: "mise run cargo:build ::: maturin:build" # quoted: ': ' is YAML's
+      - run: mise run cargo:build
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: false # rust only
+      - run: mise run maturin:build
         env:
           MISE_TASK_RUN_AUTO_INSTALL: false # rust and maturin only
       # Both made, or the build fails: the release pull request sees a missing one.
