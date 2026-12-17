@@ -82,10 +82,10 @@ pub struct ManifestFile {
 impl ManifestFile {
     pub fn parse(text: &str) -> Result<Self, Error> {
         let doc: DocumentMut = text.parse()?;
-        if doc.contains_key("vars") {
-            return Err(Error::OldVars);
-        }
-        let manifest: Manifest = toml::from_str(text)?;
+        let manifest: Manifest = toml::from_str(text).map_err(|source| Error::Manifest {
+            help: crate::error::renamed(&source),
+            source,
+        })?;
         let mut names = HashSet::new();
         for layer in &manifest.layers {
             let refs = [&layer.version, &layer.branch, &layer.rev];
@@ -508,9 +508,17 @@ strategy = "ignore"
         let refs = "[[layers]]\nsrc = \"x\"\nversion = \"1\"\nbranch = \"main\"\n";
         assert!(matches!(ManifestFile::parse(refs), Err(Error::LayerRef(_))));
         let typo = "[[layers]]\nsrc = \"x\"\nverison = \"1\"\n";
-        assert!(matches!(ManifestFile::parse(typo), Err(Error::Manifest(_))));
+        assert!(matches!(
+            ManifestFile::parse(typo),
+            Err(Error::Manifest { .. })
+        ));
         let old = "[vars]\nx = 1\n";
-        assert!(matches!(ManifestFile::parse(old), Err(Error::OldVars)));
+        let help = |text| match ManifestFile::parse(text) {
+            Err(Error::Manifest { help, .. }) => help,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(help(old).as_deref(), Some("[vars] is now [shared]"));
+        assert_eq!(help("[[layers]]\nsrc = \"x\"\nvars = 1\n"), None);
         let strategy = "[files.\"a\"]\nstrategy = \"replace\"\n";
         assert!(ManifestFile::parse(strategy).is_err());
     }

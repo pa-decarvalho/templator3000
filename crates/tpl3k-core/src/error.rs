@@ -1,22 +1,33 @@
 use miette::Diagnostic;
 use thiserror::Error;
 
+/// The names renamed during the alpha, old then new (#148): emptied before 1.0.0.
+const RENAMED: &[(&str, &str)] = &[("computed", "variables"), ("vars", "shared")];
+
+/// `[old] is now [new]`, for an unknown name of `RENAMED` where its new name is expected.
+pub(crate) fn renamed(error: &toml::de::Error) -> Option<String> {
+    let message = error.message();
+    let (old, new) = RENAMED.iter().find(|(old, new)| {
+        message.starts_with(&format!("unknown field `{old}`"))
+            && message.contains(&format!("`{new}`"))
+    })?;
+    Some(format!("[{old}] is now [{new}]"))
+}
+
 #[derive(Debug, Error, Diagnostic)]
 pub enum Error {
     #[error("invalid manifest")]
     #[diagnostic(code(tpl3k::manifest::invalid))]
-    Manifest(#[from] toml::de::Error),
+    Manifest {
+        #[source]
+        source: toml::de::Error,
+        #[help]
+        help: Option<String>,
+    },
 
     #[error("invalid manifest")]
     #[diagnostic(code(tpl3k::manifest::invalid))]
     ManifestSyntax(#[from] toml_edit::TomlError),
-
-    #[error("[vars] is now [shared]")]
-    #[diagnostic(
-        code(tpl3k::manifest::invalid),
-        help("rename the table [vars] to [shared] in .tpl3k/project.toml")
-    )]
-    OldVars,
 
     #[error("layer {0:?} is declared twice")]
     #[diagnostic(
@@ -35,7 +46,7 @@ pub enum Error {
         #[source]
         source: toml::de::Error,
         #[help]
-        help: Option<&'static str>,
+        help: Option<String>,
     },
 
     #[error("invalid {path}")]
@@ -45,7 +56,7 @@ pub enum Error {
         #[source]
         source: Box<toml::de::Error>,
         #[help]
-        help: Option<&'static str>,
+        help: Option<String>,
     },
 
     #[error("invalid template: {0}")]

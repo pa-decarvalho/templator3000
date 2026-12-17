@@ -358,7 +358,7 @@ impl TemplateSpec {
             let mut part: Part = toml::from_str(&text).map_err(|source| Error::TemplatePart {
                 path: path.clone(),
                 help: if source.message().starts_with("unknown field `template`") {
-                    Some("[template] goes in .tpl3k/template.toml")
+                    Some("[template] goes in .tpl3k/template.toml".to_owned())
                 } else {
                     unknown_help(&source)
                 },
@@ -389,16 +389,16 @@ impl TemplateSpec {
 }
 
 /// A name this tpl3k does not know: it cannot tell a typo from a newer feature.
-fn unknown_help(error: &toml::de::Error) -> Option<&'static str> {
-    // Only the top-level tables list `variables`, not a question or a rule's keys.
-    let message = error.message();
-    if message.starts_with("unknown field `computed`") && message.contains("`variables`") {
-        return Some("[computed] is now [variables]");
-    }
-    error.message().starts_with("unknown ").then_some(concat!(
-        "a typo, or the template needs a newer tpl3k: this is ",
-        env!("CARGO_PKG_VERSION")
-    ))
+fn unknown_help(error: &toml::de::Error) -> Option<String> {
+    crate::error::renamed(error).or_else(|| {
+        error.message().starts_with("unknown ").then(|| {
+            concat!(
+                "a typo, or the template needs a newer tpl3k: this is ",
+                env!("CARGO_PKG_VERSION")
+            )
+            .to_owned()
+        })
+    })
 }
 
 #[cfg(test)]
