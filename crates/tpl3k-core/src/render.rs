@@ -382,6 +382,14 @@ fn eval_expr(
     let value = env
         .compile_expression_owned(expr.to_owned())
         .and_then(|e| e.eval(Serde(ctx)))
+        // An expression gives an undefined value, whatever the behavior set: the text's error.
+        .and_then(|v| match v.is_undefined() {
+            true => Err(minijinja::Error::new(
+                ErrorKind::UndefinedError,
+                format!("{} is undefined", expr.trim()),
+            )),
+            false => Ok(v),
+        })
         .map_err(|source| Error::Render {
             at: at.to_owned(),
             source,
@@ -534,6 +542,14 @@ when = "{{ click }}"
         let e = render(&bad, &files, &answers(true)).unwrap_err();
         assert!(
             matches!(&e, Error::Render { at, .. } if at == "variables.all[1].a"),
+            "{e:?}"
+        );
+        let alone = "[template]\nname = \"t\"\n[variables]\nx = \"{{ nope }}\"\n";
+        let alone = TemplateSpec::parse(alone).unwrap();
+        let e = render(&alone, &files, &answers(true)).unwrap_err();
+        assert!(e.to_string().contains("variables.x"), "{e}");
+        assert!(
+            matches!(&e, Error::Render { source, .. } if source.kind() == ErrorKind::UndefinedError),
             "{e:?}"
         );
     }
