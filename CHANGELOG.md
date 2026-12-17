@@ -1,3 +1,9 @@
+# [0.11.1](https://github.com/pa-decarvalho/tpl3k/compare/0.11.0...0.11.1) - 2026-12-17
+
+### 🐛 Bug Fixes
+
+- build the wheels again (#153) [_(ad7e2447)_](https://github.com/pa-decarvalho/tpl3k/commit/ad7e2447e2e66651620ea0b3645c9ac1bf202164)
+
 # [0.11.0](https://github.com/pa-decarvalho/tpl3k/compare/0.10.0...0.11.0) - 2026-12-17
 
 ### 🚀 Features
