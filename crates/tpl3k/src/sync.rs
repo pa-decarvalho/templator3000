@@ -396,17 +396,13 @@ fn trust(migrations: &[Due], flag: bool) -> Result<()> {
 /// Runs a migration's command at the project's root, in the system's shell.
 fn run_command(root: &Path, due: &Due, command: &str) -> Result<()> {
     println!("run       {command}");
-    let mut shell = if cfg!(windows) {
-        let mut c = std::process::Command::new("cmd");
-        c.arg("/C");
-        c
+    let (shell, flag) = if cfg!(windows) {
+        ("cmd", "/C")
     } else {
-        let mut c = std::process::Command::new("sh");
-        c.arg("-c");
-        c
+        ("sh", "-c")
     };
-    let status = shell
-        .arg(command)
+    let status = std::process::Command::new(shell)
+        .args([flag, command])
         .current_dir(root)
         .env("TPL3K_VERSION_FROM", &due.from)
         .env("TPL3K_VERSION_TO", &due.to)

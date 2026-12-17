@@ -504,7 +504,8 @@ pub fn plan(
 /// After a migration's commands: a file they moved keeps its base. A file of the lock gone,
 /// and a file that was not there with the same content, which the new version generates: the
 /// lock's entry takes that source, so the plan follows the move as one done by hand. Only when
-/// that content is in one of each. `before` and `after`: the project's files, around the
+/// one new file has that content; two gone with it share the source, and `moves` follows
+/// neither. `before` and `after`: the project's files, around the
 /// commands.
 pub fn follow_moves(
     old: &mut Lock,
@@ -528,9 +529,6 @@ pub fn follow_moves(
         let [(to, _)] = new.iter().filter(|(_, c)| same(c)).collect::<Vec<_>>()[..] else {
             continue;
         };
-        if gone_with(before, after, content) > 1 {
-            continue;
-        }
         let source = targets
             .iter()
             .find_map(|t| t.tree.get(*to))
@@ -539,18 +537,6 @@ pub fn follow_moves(
             file.source = source;
         }
     }
-}
-
-/// How many files with `content` the commands removed.
-fn gone_with(
-    before: &BTreeMap<String, Vec<u8>>,
-    after: &BTreeMap<String, Vec<u8>>,
-    content: &[u8],
-) -> usize {
-    before
-        .iter()
-        .filter(|(p, c)| c.as_slice() == content && !after.contains_key(*p))
-        .count()
 }
 
 /// The generated files whose path an answer changed, new path to old one: the same layers and
