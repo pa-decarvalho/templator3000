@@ -1,7 +1,7 @@
 use miette::Diagnostic;
 use thiserror::Error;
 
-/// The names renamed during the alpha, old then new (#148): emptied before 1.0.0.
+/// Renamed names, old then new (#148): each one stays for a major version.
 const RENAMED: &[(&str, &str)] = &[("computed", "variables"), ("vars", "shared")];
 
 /// `[old] is now [new]`, for an unknown name of `RENAMED` where its new name is expected.
