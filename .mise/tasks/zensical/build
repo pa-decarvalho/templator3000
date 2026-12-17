@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Documentation site in site/, failing on a warning (a broken link)"
+set -euo pipefail
+zensical build --strict

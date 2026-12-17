@@ -364,8 +364,13 @@ The work is in #11.
   ordinary pull requests, as a Windows bug would show only on the release
   one, among several merged changes.
 - The release pull request also builds for every platform (#131), so a build
-  that breaks is seen before the tag. It is not a required check: a job that got no runner, as
-  on macOS, is run again. Releasaurus updates it after every merge,
+  that breaks is seen before the tag. It also builds the documentation site,
+  like the binaries (`zensical:build`); the tag deploys that build (#150).
+  `build`, a required check that runs on every pull request, is red when a
+  build failed, green when they passed, or did not run on an ordinary pull
+  request: auto-merge waits for them. The site is no longer checked on
+  ordinary pull requests. A job that got no runner, as on macOS, is run
+  again. Releasaurus updates the release pull request after every merge,
   also for the commits it leaves out of the changelog. Rejected: building on
   every pull request. Their tests compile the same code, but not the musl and
   ARM binaries, the release profile, the wheels and the archives: such a
@@ -390,8 +395,9 @@ The work is in #11.
   (`uv publish`: `maturin upload` is deprecated, #55); a wheel already on
   PyPI is skipped by name, so a rerun on the tag finishes a partial upload.
 - The documentation site (#61): Zensical, `zensical.toml` and the pages in
-  `docs/`, as brigade's. `mise run lint` builds it (`--strict`: a broken link
-  fails); `publish.yml` deploys it to GitHub Pages on each tag, after the
+  `docs/`, as brigade's. `mise run zensical:build` builds it (`--strict`: a
+  broken link fails), on the release pull request since #150; `publish.yml`
+  deploys it to GitHub Pages on each tag, after the
   registries, so it shows the released version. The `github-pages`
   environment allows the `*.*.*` tags (by default, only the default branch).
 - Later, only when someone asks (#31): a Homebrew tap, an aqua registry

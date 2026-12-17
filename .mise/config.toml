@@ -25,7 +25,7 @@ description = "Release (CI, on main)"
 depends = ["*:release"]
 
 [tasks.build]
-description = "Release binaries in dist/ (CI, on the release pull request and its tag)"
+description = "Release binaries in dist/ and the site in site/ (CI, on the release pull request and its tag)"
 depends = ["*:build"]
 
 [tasks.publish]
