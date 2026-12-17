@@ -22,8 +22,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # No `name`: GitHub adds the target, "binaries (x86_64-...)"; a name with `matrix.target` would
+  # be shown as written when the job is skipped.
   binaries:
-    name: build (${{ matrix.target }})
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'releasaurus-release-')
     strategy:
       fail-fast: false
@@ -71,7 +72,6 @@ jobs:
 
   # The documentation site (zensical.toml, docs/), deployed by pages.
   site:
-    name: build (site)
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'releasaurus-release-')
     runs-on: ubuntu-latest
     timeout-minutes: 10
