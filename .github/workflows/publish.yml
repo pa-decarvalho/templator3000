@@ -22,10 +22,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # GitHub adds the target to the name, "build rust (x86_64-...)"; a name with `matrix.target`
+  # GitHub adds the target to the name, "build cargo (x86_64-...)"; a name with `matrix.target`
   # would be shown as written when the job is skipped.
-  rust:
-    name: build rust
+  cargo-build:
+    name: build cargo
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'releasaurus-release-')
     strategy:
       fail-fast: false
@@ -98,13 +98,13 @@ jobs:
   # ordinary pull request, so that auto-merge waits for them.
   build:
     if: always()
-    needs: [rust, site]
+    needs: [cargo-build, site]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$RUST" = "$EXPECTED" && test "$SITE" = "$EXPECTED"
+      - run: test "$CARGO" = "$EXPECTED" && test "$SITE" = "$EXPECTED"
         env:
-          RUST: ${{ needs.rust.result }}
+          CARGO: ${{ needs.cargo-build.result }}
           SITE: ${{ needs.site.result }}
           EXPECTED: >-
             ${{ (github.event_name != 'pull_request'
@@ -115,7 +115,7 @@ jobs:
   # repository, and no crate build script runs here.
   github:
     if: github.event_name != 'pull_request'
-    needs: rust
+    needs: cargo-build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -140,7 +140,7 @@ jobs:
   # After github: no crate on crates.io (permanent) for a release without its binaries.
   cargo:
     if: github.event_name != 'pull_request'
-    needs: [rust, github]
+    needs: [cargo-build, github]
     runs-on: ubuntu-latest
     # Required by the crates' trusted publishers: a token for crates.io only from this job.
     environment: crates-io
@@ -165,7 +165,7 @@ jobs:
 
   pypi:
     if: github.event_name != 'pull_request'
-    needs: rust
+    needs: cargo-build
     runs-on: ubuntu-latest
     # Required by PyPI's trusted publisher: a token for PyPI only from this job, not from
     # cargo's, where the crates' build scripts run.
