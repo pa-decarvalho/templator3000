@@ -1,3 +1,19 @@
+# [0.11.0](https://github.com/pa-decarvalho/tpl3k/compare/0.10.0...0.11.0) - 2026-12-17
+
+### 🚀 Features
+
+- the project's [vars] is now [shared] (#147) [_(ccfe0c2f)_](https://github.com/pa-decarvalho/tpl3k/commit/ccfe0c2f696eb951d493873405beeb419f1a8ebf)
+
+- a question asked only on a condition (when) (#144) [_(8e7b6302)_](https://github.com/pa-decarvalho/tpl3k/commit/8e7b6302caf73839e686e49fb22cfbe214dbc4ab)
+
+- [variables] holds any value, replaces [computed] (#143) [_(ebb2fb38)_](https://github.com/pa-decarvalho/tpl3k/commit/ebb2fb386010263ce5cc263a386886ebc0c338bf)
+
+### 🐛 Bug Fixes
+
+- an unknown name alone in {{ }} says undefined value (#146) [_(3ab10886)_](https://github.com/pa-decarvalho/tpl3k/commit/3ab10886a54cb99b0fb8c46a15b1593c188ee6ed)
+
+- a tpl3k too old for a template says so first (#135) [_(2f58b56d)_](https://github.com/pa-decarvalho/tpl3k/commit/2f58b56da32077a0f1a4e8aba3fcda69c346a6ee)
+
 # [0.10.0](https://github.com/pa-decarvalho/tpl3k/compare/0.9.0...0.10.0) - 2026-12-16
 
 ### 🚀 Features
