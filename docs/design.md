@@ -381,6 +381,8 @@ The work is in #11.
   already there, so a rerun finishes a partial publish. No token: crates.io's
   trusted publishing (#41), from the `cargo` job.
 - One publishing job per registry (#58): `github`, then `cargo`, and `pypi`.
+  They wait for `build` (#155): nothing is published unless the binaries
+  and the site were both built.
   Only `github` can write to the repository. `cargo` and `pypi` each run in
   a GitHub environment (`crates-io`, `pypi`) that the registry's trusted
   publisher requires: trusted publishing checks the workflow, not the job,
