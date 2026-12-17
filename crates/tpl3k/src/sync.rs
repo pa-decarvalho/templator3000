@@ -207,7 +207,7 @@ pub fn prepare(
         let (tree, exports) = render::render(&spec, &files, &answers, &exported)?;
         // `sync --layer`: the other layers stay as locked, their commands wait.
         let synced = only.is_none_or(|n| n == layer.name());
-        let run = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
+        let command = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
             layer: layer.name().to_owned(),
             src: layer.src.clone(),
             what,
@@ -225,12 +225,12 @@ pub fn prepare(
                 before.extend(
                     step.before
                         .iter()
-                        .map(|c| run(what("before"), c, env.clone())),
+                        .map(|c| command(what("before"), c, env.clone())),
                 );
                 after.extend(
                     step.after
                         .iter()
-                        .map(|c| run(what("after"), c, env.clone())),
+                        .map(|c| command(what("after"), c, env.clone())),
                 );
             }
         }
@@ -251,7 +251,7 @@ pub fn prepare(
             let commands = render::hooks(&spec, &answers, &exported, first)?;
             let runs: Vec<_> = commands
                 .iter()
-                .map(|c| run("hook".into(), c, env.clone()))
+                .map(|c| command("hook".into(), c, env.clone()))
                 .collect();
             hooks.push((layer.name().to_owned(), first, runs));
         }
