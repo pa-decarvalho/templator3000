@@ -85,6 +85,10 @@ pub struct TemplateInfo {
     /// The folder of the template that holds what it generates.
     #[serde(default = "default_folder")]
     pub folder: String,
+    /// Rendered and printed after the layer's first sync.
+    pub message_after_generate: Option<String>,
+    /// Rendered and printed after a sync that moved the layer to another revision.
+    pub message_after_upgrade: Option<String>,
 }
 
 fn default_folder() -> String {
@@ -357,6 +361,16 @@ impl TemplateSpec {
             }
             for command in m.before.iter().chain(&m.after) {
                 crate::render::check_syntax(command).map_err(|e| bad(&e))?;
+            }
+        }
+        let info = &spec.template;
+        for (name, text) in [
+            ("message_after_generate", &info.message_after_generate),
+            ("message_after_upgrade", &info.message_after_upgrade),
+        ] {
+            if let Some(text) = text {
+                crate::render::check_syntax(text)
+                    .map_err(|e| Error::InvalidTemplate(format!("[template] {name}: {e}")))?;
             }
         }
         for (i, hook) in spec.hooks.iter().enumerate() {

@@ -30,6 +30,8 @@ pub struct Prepared {
     pub before: Vec<Run>,
     /// The migrations' `after` commands, then the hooks: run once the files are written.
     pub after: Vec<Run>,
+    /// The templates' messages, printed at the end.
+    messages: Vec<String>,
 }
 
 /// Set once a sync changed the project, a migration's command or a written file: a command
@@ -145,6 +147,7 @@ pub fn prepare(
     // Every layer is rendered, even with `only`: a collision with another one is found.
     let mut rendered = Vec::new();
     let (mut before, mut after, mut hooks) = (Vec::new(), Vec::new(), Vec::new());
+    let mut messages = Vec::new();
     // The exports of the layers rendered so far, by name.
     let mut exported = toml::Table::new();
     for layer in layers {
@@ -204,7 +207,7 @@ pub fn prepare(
         let (tree, exports) = render::render(&spec, &files, &answers, &exported)?;
         // `sync --layer`: the other layers stay as locked, their commands wait.
         let synced = only.is_none_or(|n| n == layer.name());
-        let run = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
+        let command = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
             layer: layer.name().to_owned(),
             src: layer.src.clone(),
             what,
@@ -222,12 +225,12 @@ pub fn prepare(
                 before.extend(
                     step.before
                         .iter()
-                        .map(|c| run(what("before"), c, env.clone())),
+                        .map(|c| command(what("before"), c, env.clone())),
                 );
                 after.extend(
                     step.after
                         .iter()
-                        .map(|c| run(what("after"), c, env.clone())),
+                        .map(|c| command(what("after"), c, env.clone())),
                 );
             }
         }
@@ -238,10 +241,17 @@ pub fn prepare(
                 ("TPL3K_LAYER", layer.name().to_owned()),
                 ("TPL3K_FIRST", first.to_string()),
             ];
+            let upgraded = locked.is_some_and(|l| l.commit != commit);
+            // Only a sync prints them: `diff` and `check` do not fail on one.
+            if run {
+                messages.extend(render::message(
+                    &spec, &answers, &exported, first, upgraded,
+                )?);
+            }
             let commands = render::hooks(&spec, &answers, &exported, first)?;
             let runs: Vec<_> = commands
                 .iter()
-                .map(|c| run("hook".into(), c, env.clone()))
+                .map(|c| command("hook".into(), c, env.clone()))
                 .collect();
             hooks.push((layer.name().to_owned(), first, runs));
         }
@@ -411,6 +421,7 @@ pub fn prepare(
         plan,
         before,
         after,
+        messages,
     })
 }
 
@@ -577,9 +588,10 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
             // A script would read the markers.
             println!("Then run these commands, not run:\n{}", left(0));
         }
+        print_messages(&prepared.messages);
         return Ok(true);
     }
-    for (i, run) in after.iter().enumerate() {
+    let ran = after.iter().enumerate().try_for_each(|(i, run)| {
         run_command(root, run).map_err(|e| {
             let also = match left(i + 1) {
                 l if l.is_empty() => String::new(),
@@ -588,9 +600,23 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
             e.wrap_err(format!(
                 "the files are written: fix it and run it by hand{also}"
             ))
-        })?;
+        })
+    });
+    // Also when a command failed: it may say what to do then.
+    print_messages(&prepared.messages);
+    ran.map(|()| false)
+}
+
+/// The templates' messages, without the control characters a terminal would obey: a
+/// template not trusted can print them.
+fn print_messages(messages: &[String]) {
+    for message in messages {
+        let text: String = message
+            .chars()
+            .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+            .collect();
+        println!("\n{text}");
     }
-    Ok(false)
 }
 
 fn blob_name(hash: &str) -> &str {

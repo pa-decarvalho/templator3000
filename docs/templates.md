@@ -249,6 +249,31 @@ $ tpl3k render ./my-template /tmp/out
 Tag it `X.Y.Z` and push the tag: projects with a range that takes it see it
 in `tpl3k outdated`, and get it with `tpl3k upgrade`.
 
+### Messages
+
+Text for the user, rendered with the answers and printed at the end of the
+sync:
+
+```toml
+[template]
+name = "python"
+message_after_generate = """
+Next: `uv sync`, then `task test`.
+{% if use_docs %}The docs: `task docs`.{% endif %}
+"""
+message_after_upgrade = "Read CHANGELOG.md for what changed."
+```
+
+`message_after_generate`: after the layer's first sync (`init`, `add`, or a
+new `src`). `message_after_upgrade`: after a sync that moved a Git layer to
+another commit (`upgrade`, a new `version`), even when no file changed; never
+for a local folder. Printed also when a migration or a hook failed. A message
+is text, not code: it needs no [trust](#trust), and its control characters
+are dropped. Empty once rendered: nothing printed.
+
+A `tpl3k` older than messages refuses the template ("unknown field"): set
+`min_tool_version`.
+
 ### Migrations
 
 A release that renames or moves things can carry commands for the projects

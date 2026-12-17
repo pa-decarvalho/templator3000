@@ -68,6 +68,17 @@ the freedom of a command was preferred.
   `..` or `.` segment, or `%2e`, is never trusted by the list: Git resolves
   them, and could fetch outside the prefix.
 
+### Messages (#168)
+
+`message_after_generate` and `message_after_upgrade` in `[template]`, as
+Copier's `_message_after_copy` and `_message_after_update`: rendered with the
+answers, printed at the end of the sync (also with conflicts). Text needs no
+trust, unlike a hook running `echo`; its control characters are dropped, so
+that it cannot drive the terminal. Upgrade: the layer's locked commit
+changed, even with no file changed (a local folder has none: never). Printed
+also after a failed command. Rendered only by a sync, so `diff` and `check`
+never fail on one. No message before a sync: the plan already shows what it does.
+
 ### Hooks (#160)
 
 `[[hooks]]`, as Copier's `_tasks`: a `command`, an optional `when`, and `on`,
