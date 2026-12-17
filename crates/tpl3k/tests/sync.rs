@@ -474,7 +474,7 @@ fn hooks_run_after_a_sync_that_writes() {
     fs::create_dir_all(tpl.join("template")).unwrap();
     fs::create_dir_all(tpl.join(".tpl3k")).unwrap();
     fs::create_dir_all(project.join(".tpl3k")).unwrap();
-    let spec = "[template]\nname = \"t\"\n[questions.word]\ntype = \"string\"\n\
+    let spec = "[template]\nname = \"t\"\nmessage_after_generate = \"Next: {{ word }}\"\n[questions.word]\ntype = \"string\"\n\
                 [[hooks]]\ncommand = \"echo first> first.txt\"\non = \"generate\"\n\
                 [[hooks]]\ncommand = \"echo {{ word }}>> log.txt\"\n\
                 [[hooks]]\ncommand = \"echo never> never.txt\"\nwhen = \"{{ false }}\"\n";
@@ -507,6 +507,7 @@ fn hooks_run_after_a_sync_that_writes() {
     assert_eq!(read(&project, "first.txt").trim(), "first");
     assert_eq!(read(&project, "log.txt").trim(), "synced");
     assert!(!project.join("never.txt").exists());
+    assert!(out.ends_with("\nNext: synced\n"), "{out}");
 
     // Nothing written: no hook, and no trust needed.
     assert_eq!(run(&["sync"], 0), "Up to date.\n");
@@ -514,7 +515,8 @@ fn hooks_run_after_a_sync_that_writes() {
     // A new version of the file: the sync hooks only.
     fs::write(tpl.join("template/a.txt"), "2\n").unwrap();
     fs::remove_file(project.join("first.txt")).unwrap();
-    run(&["--trust", "sync"], 0);
+    let out = run(&["--trust", "sync"], 0);
+    assert!(!out.contains("Next:"), "{out}");
     assert!(!project.join("first.txt").exists());
     let log = read(&project, "log.txt");
     assert_eq!(

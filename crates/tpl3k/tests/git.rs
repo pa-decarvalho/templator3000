@@ -514,7 +514,7 @@ fn migrations_run_between_releases() {
         )
     };
     let spec = format!(
-        "{spec}[[migrations]]\nversion = \"2.0.0\"\nbefore = [{mv:?}]\nafter = [{echo:?}]\n\
+        "{spec}message_after_upgrade = \"Upgraded: read CHANGES.md\"\n[[migrations]]\nversion = \"2.0.0\"\nbefore = [{mv:?}]\nafter = [{echo:?}]\n\
          [[migrations]]\nversion = \"1.0.0\"\nbefore = [\"exit 1\"]\n"
     );
     fs::write(repo.join(".tpl3k/template.toml"), spec).unwrap();
@@ -564,6 +564,7 @@ fn migrations_run_between_releases() {
     assert!(!project.join("app.py").exists());
     assert_eq!(read(&project, "main.py"), "mine\nb\nc\nnew\n");
     assert_eq!(read(&project, "after.txt").trim(), "v1.0.0 v2.0.0");
+    assert!(out.ends_with("\nUpgraded: read CHANGES.md\n"), "{out}");
 
     // Once: the next sync runs nothing.
     let (out, _) = tpl3k_in(&project, &config, &["sync"], 0);

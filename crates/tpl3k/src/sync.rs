@@ -30,6 +30,8 @@ pub struct Prepared {
     pub before: Vec<Run>,
     /// The migrations' `after` commands, then the hooks: run once the files are written.
     pub after: Vec<Run>,
+    /// The templates' messages, printed at the end.
+    messages: Vec<String>,
 }
 
 /// Set once a sync changed the project, a migration's command or a written file: a command
@@ -145,6 +147,7 @@ pub fn prepare(
     // Every layer is rendered, even with `only`: a collision with another one is found.
     let mut rendered = Vec::new();
     let (mut before, mut after, mut hooks) = (Vec::new(), Vec::new(), Vec::new());
+    let mut messages = Vec::new();
     // The exports of the layers rendered so far, by name.
     let mut exported = toml::Table::new();
     for layer in layers {
@@ -238,6 +241,10 @@ pub fn prepare(
                 ("TPL3K_LAYER", layer.name().to_owned()),
                 ("TPL3K_FIRST", first.to_string()),
             ];
+            let upgraded = locked.is_some_and(|l| l.commit != commit);
+            messages.extend(render::message(
+                &spec, &answers, &exported, first, upgraded,
+            )?);
             let commands = render::hooks(&spec, &answers, &exported, first)?;
             let runs: Vec<_> = commands
                 .iter()
@@ -411,6 +418,7 @@ pub fn prepare(
         plan,
         before,
         after,
+        messages,
     })
 }
 
@@ -577,6 +585,7 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
             // A script would read the markers.
             println!("Then run these commands, not run:\n{}", left(0));
         }
+        prepared.messages.iter().for_each(|m| println!("\n{m}"));
         return Ok(true);
     }
     for (i, run) in after.iter().enumerate() {
@@ -590,6 +599,7 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
             ))
         })?;
     }
+    prepared.messages.iter().for_each(|m| println!("\n{m}"));
     Ok(false)
 }
 

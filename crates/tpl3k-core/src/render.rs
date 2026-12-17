@@ -188,6 +188,30 @@ pub fn migrations(
         .collect()
 }
 
+/// The template's message for this sync, rendered: after its `first` one, or after it was
+/// `upgraded` to another revision. None when it has none, or it renders to nothing.
+pub fn message(
+    spec: &TemplateSpec,
+    answers: &toml::Table,
+    layers: &toml::Table,
+    first: bool,
+    upgraded: bool,
+) -> Result<Option<String>, Error> {
+    let info = &spec.template;
+    let (text, at) = match (first, upgraded) {
+        (true, _) => (&info.message_after_generate, "message_after_generate"),
+        (false, true) => (&info.message_after_upgrade, "message_after_upgrade"),
+        (false, false) => return Ok(None),
+    };
+    let Some(text) = text else {
+        return Ok(None);
+    };
+    let env = env();
+    let ctx = context(&env, spec, answers, layers)?;
+    let text = render_str(&env, text, &ctx, at)?;
+    Ok(Some(text.trim().to_owned()).filter(|t| !t.is_empty()))
+}
+
 /// The commands of a layer's hooks, rendered, in order: those whose `when` gives `true`, and
 /// `on = "generate"` ones only at its `first` sync. Run when the sync wrote its files.
 pub fn hooks(
@@ -513,6 +537,24 @@ mod tests {
     /// A first layer: no earlier exports.
     fn render(spec: &TemplateSpec, files: &Tree, answers: &toml::Table) -> Result<Tree, Error> {
         super::render(spec, files, answers, &toml::Table::new()).map(|(tree, _)| tree)
+    }
+
+    #[test]
+    fn a_message_after_generate_or_upgrade() {
+        let spec = TemplateSpec::parse(
+            "[template]\nname = \"t\"\n\
+             message_after_generate = \"Run {{ tool }} sync\\n\"\n\
+             message_after_upgrade = \"{% if false %}x{% endif %}\"\n\
+             [variables]\ntool = \"uv\"\n",
+        )
+        .unwrap();
+        let none = toml::Table::new();
+        let message = |first, upgraded| message(&spec, &none, &none, first, upgraded).unwrap();
+        assert_eq!(message(true, true).as_deref(), Some("Run uv sync"));
+        assert_eq!(message(false, true), None);
+        assert_eq!(message(false, false), None);
+        let bad = "[template]\nname = \"t\"\nmessage_after_upgrade = \"{{ x\"\n";
+        assert!(TemplateSpec::parse(bad).is_err());
     }
 
     #[test]
