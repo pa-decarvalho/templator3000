@@ -14,7 +14,7 @@ pub enum Error {
     #[error("[vars] is now [shared]")]
     #[diagnostic(
         code(tpl3k::manifest::invalid),
-        help("rename the table [shared] in .tpl3k/project.toml")
+        help("rename the table [vars] to [shared] in .tpl3k/project.toml")
     )]
     OldVars,
 
