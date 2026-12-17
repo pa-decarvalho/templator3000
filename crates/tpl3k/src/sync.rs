@@ -242,9 +242,12 @@ pub fn prepare(
                 ("TPL3K_FIRST", first.to_string()),
             ];
             let upgraded = locked.is_some_and(|l| l.commit != commit);
-            messages.extend(render::message(
-                &spec, &answers, &exported, first, upgraded,
-            )?);
+            // Only a sync prints them: `diff` and `check` do not fail on one.
+            if run {
+                messages.extend(render::message(
+                    &spec, &answers, &exported, first, upgraded,
+                )?);
+            }
             let commands = render::hooks(&spec, &answers, &exported, first)?;
             let runs: Vec<_> = commands
                 .iter()
@@ -585,10 +588,10 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
             // A script would read the markers.
             println!("Then run these commands, not run:\n{}", left(0));
         }
-        prepared.messages.iter().for_each(|m| println!("\n{m}"));
+        print_messages(&prepared.messages);
         return Ok(true);
     }
-    for (i, run) in after.iter().enumerate() {
+    let ran = after.iter().enumerate().try_for_each(|(i, run)| {
         run_command(root, run).map_err(|e| {
             let also = match left(i + 1) {
                 l if l.is_empty() => String::new(),
@@ -597,10 +600,23 @@ pub fn apply_prepared(manifest_path: &Path, mut prepared: Prepared, dry_run: boo
             e.wrap_err(format!(
                 "the files are written: fix it and run it by hand{also}"
             ))
-        })?;
+        })
+    });
+    // Also when a command failed: it may say what to do then.
+    print_messages(&prepared.messages);
+    ran.map(|()| false)
+}
+
+/// The templates' messages, without the control characters a terminal would obey: a
+/// template not trusted can print them.
+fn print_messages(messages: &[String]) {
+    for message in messages {
+        let text: String = message
+            .chars()
+            .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+            .collect();
+        println!("\n{text}");
     }
-    prepared.messages.iter().for_each(|m| println!("\n{m}"));
-    Ok(false)
 }
 
 fn blob_name(hash: &str) -> &str {

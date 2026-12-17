@@ -265,9 +265,11 @@ message_after_upgrade = "Read CHANGELOG.md for what changed."
 ```
 
 `message_after_generate`: after the layer's first sync (`init`, `add`, or a
-new `src`). `message_after_upgrade`: after a sync that moved the layer to
-another commit (`upgrade`, a new `version`). A message is text, not code: it
-needs no [trust](#trust). Empty once rendered: nothing printed.
+new `src`). `message_after_upgrade`: after a sync that moved a Git layer to
+another commit (`upgrade`, a new `version`), even when no file changed; never
+for a local folder. Printed also when a migration or a hook failed. A message
+is text, not code: it needs no [trust](#trust), and its control characters
+are dropped. Empty once rendered: nothing printed.
 
 A `tpl3k` older than messages refuses the template ("unknown field"): set
 `min_tool_version`.
