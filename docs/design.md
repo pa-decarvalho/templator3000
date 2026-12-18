@@ -139,10 +139,11 @@ Linters (#183), each a task of `mise run lint`: jactionlint (the
 workflows' syntax and the shell of their `run:`; actionlint's maintained
 fork, actionlint being deprecated in mise's registry; profile `correctness`,
 zizmor does security), shellcheck (the tasks' scripts), gitleaks (secrets
-in the whole history). `unsafe_code = "forbid"` for the workspace. A
-workflow, `title.yml`, checks the PR title, the squashed commit: a
-Conventional Commit, without `!` or `BREAKING CHANGE` before 1.0.0, in a
-few lines of shell rather than a third-party action. Left for when needed:
+in the whole history), commitlint (`config-conventional`: the PR title in
+CI, the squashed commit, else the last commit's subject; in `lint.yml`, rerun
+when the title is edited). `unsafe_code = "forbid"` for the workspace. No `!`
+or `BREAKING CHANGE` before 1.0.0 is our rule, not a check: a breaking change
+must stay possible after. Left for when needed:
 cargo-shear, taplo, rumdl, lychee; trivy with a Docker image (#31).
 
 ## Templates

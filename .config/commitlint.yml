@@ -1,0 +1,2 @@
+# commitlint (mise run commitlint:lint): PR titles are the squashed commits, so the changelog.
+extends: ["@commitlint/config-conventional"]

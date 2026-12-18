@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Conventional Commit: the PR title in CI (PR_TITLE), else the last commit's subject"
+set -euo pipefail
+title=${PR_TITLE:-$(git log -1 --format=%s)}
+commitlint --config .config/commitlint.yml <<< "$title"
