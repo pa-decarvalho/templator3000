@@ -122,10 +122,14 @@ choices = [
 ]
 ```
 
-A choice without a label shows its value. Two choices shown the same are an
-error. `init --no-sync` shows the labels next to the values. A `tpl3k`
-older than 0.14 refuses a choice written as a table: set
-`min_tool_version`.
+A choice without a label shows its value. A table in `choices` is always
+a labelled choice: `value`, not a table, and a `label` that is not empty.
+Two choices shown the same are an error. `init --no-sync` shows the labels
+next to the values.
+
+Set `min_tool_version = "0.14"`: an older `tpl3k` takes the whole table as
+the answer, without an error, and the files compare it with `"gitlab"` in
+vain.
 
 ### A question only on a condition
 

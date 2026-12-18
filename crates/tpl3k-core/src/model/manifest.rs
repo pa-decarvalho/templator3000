@@ -237,7 +237,7 @@ impl ManifestFile {
                 .iter()
                 .enumerate()
                 .map(|(i, c)| match q.labels.get(i) {
-                    Some(Some(label)) => format!("{c}: {label:?}"),
+                    Some(Some(label)) => format!("{c}: {}", toml::Value::from(label.as_str())),
                     _ => c.to_string(),
                 })
                 .collect();

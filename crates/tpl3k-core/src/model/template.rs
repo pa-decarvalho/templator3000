@@ -130,7 +130,7 @@ impl Question {
             else {
                 return Err(bad());
             };
-            if value.is_table() {
+            if value.is_table() || label.trim().is_empty() {
                 return Err(bad());
             }
             labels.push(Some(label.clone()));
@@ -398,10 +398,13 @@ impl TemplateSpec {
             {
                 return Err(question(name, &"no choices"));
             }
-            // Two rows shown alike: which is which?
-            let shown: BTreeSet<String> = (0..q.choices.len()).map(|i| q.label(i)).collect();
-            if shown.len() < q.choices.len() {
-                return Err(question(name, &"two choices are shown the same"));
+            // Two rows shown alike: which is which? Without labels, as before: [1, "1"] is
+            // picked by index.
+            if q.labels.iter().any(Option::is_some) {
+                let shown: BTreeSet<String> = (0..q.choices.len()).map(|i| q.label(i)).collect();
+                if shown.len() < q.choices.len() {
+                    return Err(question(name, &"two choices are shown the same"));
+                }
             }
             if let Some(re) = &q.validate {
                 regex::Regex::new(re).map_err(|e| question(name, &e))?;
@@ -693,6 +696,7 @@ mod tests {
             r#"[{ label = "A" }]"#,
             r#"[{ value = "a", label = "A", other = 1 }]"#,
             r#"[{ value = { x = 1 }, label = "A" }]"#,
+            r#"[{ value = "a", label = " " }]"#,
         ] {
             let err = spec(bad).unwrap_err().to_string();
             assert!(
@@ -704,5 +708,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("two choices are shown the same"), "{err}");
+        // Without labels, as before: two alike are picked by index.
+        spec(r#"[1, "1"]"#).unwrap();
     }
 }
