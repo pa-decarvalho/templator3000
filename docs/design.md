@@ -126,9 +126,10 @@ projects and Git repositories made from `tests/fixtures`.
 
 Security (#180): `mise run lint` also runs cargo-deny (RustSec advisories,
 licenses, sources; `.config/deny.toml`) and zizmor (the workflows and
-Dependabot), on every pull request and weekly, so a vulnerability published
-after a release fails a run and GitHub tells the owner; no issue is opened
-automatically. cargo-deny alone: it holds cargo-audit's advisories.
+Dependabot), on every pull request; cargo-deny also weekly, so a
+vulnerability published after a release fails a run. GitHub emails who last
+changed the cron line, and turns the schedule off after 60 days without a
+commit; no issue is opened automatically. A yanked crate is an error. cargo-deny alone: it holds cargo-audit's advisories.
 Dependabot rather than Renovate: built in, nothing to install; a version is
 taken a week after its release. The `security` skill reviews tpl3k's own
 rules (trust, paths, sandbox, terminal, secrets); the `review` skill runs it

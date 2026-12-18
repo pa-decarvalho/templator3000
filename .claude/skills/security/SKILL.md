@@ -23,11 +23,13 @@ the whole repository.
      `ignore` entry in `.config/deny.toml` with the reason, for the user to
      approve.
    - `mise run zizmor:lint`: workflows and Dependabot.
-   - Open GitHub alerts: `gh api repos/{owner}/{repo}/dependabot/alerts
-     --jq '.[] | select(.state=="open")'` (may be refused: say so).
+   - Open GitHub alerts: `gh api --paginate
+     'repos/{owner}/{repo}/dependabot/alerts?state=open'` (may be refused:
+     say so).
 2. **tpl3k's rules**, on the diff, or on these files for an audit:
-   `crates/tpl3k/src/{sync,trust,git,template,upgrade}.rs`,
-   `crates/tpl3k-core/src/{render,plan}.rs`, `.github/`.
+   `crates/tpl3k/src/{main,sync,trust,git,template,upgrade}.rs`,
+   `crates/tpl3k-core/src/{render,plan}.rs`, `.github/`, `.mise/`,
+   `.config/deny.toml` (an `ignore` needs its reason).
    - **Commands** (migrations, hooks): run only when trusted
      (`--trust` or `trusted_sources`, `trust::allowed`), all checked before
      the first one runs, shown with their environment first; never run by
