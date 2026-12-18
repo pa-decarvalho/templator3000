@@ -6,7 +6,7 @@ name: Lint
 
 on:
   pull_request:
-    # edited: a new title is checked again (commitlint).
+    # edited: a new title is checked again (committed).
     types: [opened, edited, reopened, synchronize]
   schedule:
     - cron: "0 6 * * 1"
@@ -31,5 +31,5 @@ jobs:
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       - run: mise run ${{ github.event_name == 'schedule' && 'cargo-deny:lint' || 'lint' }}
         env:
-          # The squashed commit, checked by commitlint; through env, never ${{ }} in run.
+          # The squashed commit, checked by committed; through env, never ${{ }} in run.
           PR_TITLE: ${{ github.event.pull_request.title }}

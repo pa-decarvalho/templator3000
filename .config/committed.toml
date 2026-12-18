@@ -1,0 +1,8 @@
+# committed (mise run committed:lint): PR titles are the squashed commits, so the changelog.
+style = "conventional"
+allowed_types = ["feat", "fix", "docs", "chore", "refactor", "perf", "test", "style", "ci", "build", "revert"]
+# Our titles: lower case, a statement as often as an order, up to GitHub's width.
+subject_capitalized = false
+imperative_subject = false
+subject_length = 100
+line_length = 100
