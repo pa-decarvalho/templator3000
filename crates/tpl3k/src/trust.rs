@@ -7,17 +7,23 @@ use miette::{IntoDiagnostic, Result, WrapErr, miette};
 
 /// `$XDG_CONFIG_HOME/tpl3k/config.toml`, else `~/.config/tpl3k/config.toml`, on every system.
 pub fn config_path() -> Option<PathBuf> {
+    Some(user_dir("XDG_CONFIG_HOME", ".config")?.join("config.toml"))
+}
+
+/// `$<xdg>/tpl3k`, else `~/<fallback>/tpl3k`, on every system. A relative value is ignored, as
+/// XDG says: it would name a folder of the project, which a cloned project can bring.
+pub fn user_dir(xdg: &str, fallback: &str) -> Option<PathBuf> {
     let var = |name| {
         std::env::var_os(name)
-            .filter(|v| !v.is_empty())
             .map(PathBuf::from)
+            .filter(|v| v.is_absolute())
     };
-    let dir = var("XDG_CONFIG_HOME").or_else(|| {
+    let dir = var(xdg).or_else(|| {
         var("HOME")
             .or_else(|| var("USERPROFILE"))
-            .map(|h| h.join(".config"))
+            .map(|h| h.join(fallback))
     })?;
-    Some(dir.join("tpl3k").join("config.toml"))
+    Some(dir.join("tpl3k"))
 }
 
 /// Whether the config trusts `src`: one of its `trusted_sources` starts it.

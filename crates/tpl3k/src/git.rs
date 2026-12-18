@@ -1,8 +1,10 @@
-//! Git sources: one bare repository per source under `.tpl3k/git/`, fed by the `git`
+//! Git sources: one bare repository per project and source in the user's cache
+//! (`~/.cache/tpl3k/git/`, `$XDG_CACHE_HOME` when set), fed by the `git`
 //! command (its SSH keys and credential helpers). A template is read at a commit, without a
 //! checkout: `ls-tree` gives the files and their mode, `cat-file` their content.
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -17,7 +19,7 @@ use crate::template;
 /// The global options that touch Git.
 #[derive(Clone, Copy)]
 pub struct Git {
-    /// Never fetch: what is not in `.tpl3k/git/` is an error.
+    /// Never fetch: what is not in the cache is an error.
     pub offline: bool,
     /// Print each `git` command.
     pub verbose: bool,
@@ -45,9 +47,25 @@ pub struct Repo {
 impl Git {
     pub fn repo(self, root: &Path, src: &str) -> Result<Repo> {
         let url = src.strip_prefix("git+").unwrap_or(src).to_owned();
-        let id = &plan::hash(url.as_bytes())["sha256:".len()..][..16];
         let root = std::path::absolute(root).into_diagnostic()?;
-        let dir = root.join(".tpl3k/git").join(id);
+        // A URL is the same repository from every project; a path is the folder it names, so a
+        // relative one from another project is another repository.
+        let remote = url.contains(':') && !Path::new(&url).is_absolute();
+        let key = if remote {
+            url.clone()
+        } else {
+            let path = root.join(&url);
+            fs::canonicalize(&path)
+                .unwrap_or(path)
+                .display()
+                .to_string()
+        };
+        let id = &plan::hash(key.as_bytes())["sha256:".len()..][..16];
+        // Never in the project: a repository a project brings would run its hooks and config.
+        let cache = crate::trust::user_dir("XDG_CACHE_HOME", ".cache").ok_or_else(|| {
+            miette!("no cache folder for Git sources: set HOME or XDG_CACHE_HOME")
+        })?;
+        let dir = cache.join("git").join(id);
         let shown = redact(&url);
         Ok(Repo {
             root,
@@ -67,8 +85,7 @@ impl Repo {
         }
         if !self.dir.exists() {
             let dir = self.dir.to_string_lossy();
-            self.run(&["init", "--quiet", "--bare", &dir], None)?;
-            crate::sync::ignore_local(&self.root)?;
+            self.run(&["init", "--quiet", "--bare", "--", &dir], None)?;
         }
         let refs = [
             "+refs/heads/*:refs/heads/*",
@@ -80,6 +97,8 @@ impl Repo {
             "--quiet",
             "--prune",
             "--no-tags",
+            // A source is never an option: `--upload-pack=<command>` would run it.
+            "--",
             self.url.as_str(),
         ];
         args.extend(refs);
@@ -89,7 +108,10 @@ impl Repo {
 
     pub fn has(&self, commit: &str) -> bool {
         let rev = format!("{commit}^{{commit}}");
-        self.dir.exists() && self.git(&["cat-file", "-e", &rev]).is_ok()
+        self.dir.exists()
+            && self
+                .git(&["cat-file", "-e", "--end-of-options", &rev])
+                .is_ok()
     }
 
     /// The tag (or branch, or rev) and commit the layer asks for, from what was fetched.
@@ -121,6 +143,7 @@ impl Repo {
                 "rev-parse",
                 "--verify",
                 "--quiet",
+                "--end-of-options",
                 &format!("{rev}^{{commit}}"),
             ])
             .wrap_err_with(|| format!("{}: {rev} not found", self.shown))?;
@@ -129,7 +152,14 @@ impl Repo {
 
     /// The template's manifest and its `folder` at `commit`; the executable bit is Git's mode `100755`.
     pub fn read(&self, commit: &str) -> Result<(TemplateSpec, Tree)> {
-        let listing = self.git(&["ls-tree", "-r", "-z", "--full-tree", commit])?;
+        let listing = self.git(&[
+            "ls-tree",
+            "-r",
+            "-z",
+            "--full-tree",
+            "--end-of-options",
+            commit,
+        ])?;
         let mut specs = Vec::new();
         let mut includes = Vec::new();
         let mut listed = Vec::new();
@@ -246,7 +276,24 @@ impl Repo {
 
     fn git_with(&self, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
         let dir = self.dir.to_string_lossy();
-        let mut all = vec!["--git-dir", &dir];
+        // Only these transports, whatever the config says: `ext::<command>` runs the command,
+        // `<helper>::<address>` a `git-remote-<helper>` with an address the manifest chose.
+        let mut all = vec![
+            "-c",
+            "protocol.allow=never",
+            "-c",
+            "protocol.https.allow=always",
+            "-c",
+            "protocol.http.allow=always",
+            "-c",
+            "protocol.ssh.allow=always",
+            "-c",
+            "protocol.git.allow=always",
+            "-c",
+            "protocol.file.allow=always",
+            "--git-dir",
+            &dir,
+        ];
         all.extend(args);
         self.run(&all, input)
     }

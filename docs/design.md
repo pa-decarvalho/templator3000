@@ -338,7 +338,9 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 
 - `src = "git+<url>"` (any URL or path `git` takes; `https://…` and
   `ssh://…` work without the prefix). The `git` command does the work: its
-  SSH keys and credential helpers apply.
+  SSH keys and credential helpers apply. The URL comes after `--`: a
+  manifest's `git+--upload-pack=<command>` would otherwise run the command
+  on `sync`, without trust.
 - What the layer asks for: `version` (a tag, `v` prefix optional either
   way, else a semver range against the `[v]X.Y.Z` tags; a bare `X.Y.Z` is
   that version only, not `^X.Y.Z`), `branch` or `rev`, one of the three. No
@@ -363,8 +365,18 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   commit while it answers the manifest, and fetches only when the manifest
   asks for something else or the commit is missing. Moving within the range
   is `upgrade`'s job.
-- One bare repository per source in `.tpl3k/git/`, next to the merge cache;
-  the template is read at the commit (`git ls-tree`, `git cat-file`), no
+- One bare repository per project and source in the user's cache,
+  `~/.cache/tpl3k/git/<id>` (`$XDG_CACHE_HOME` when set, on every system),
+  never in the project: a bare repository a cloned project brings would run
+  its hooks and config (`core.sshCommand`, `url.*.insteadOf`) on the fetch,
+  without trust. The id hashes the URL, or for a path the folder it names
+  (canonical): a relative path is another repository from another project.
+  A relative `XDG_CACHE_HOME` is ignored (XDG says so; it would name a
+  folder of the project). No home: an error, not `/tmp`, which other users
+  can write. Git 2.30 or newer, for `--end-of-options`. Only the `https`,
+  `http`, `ssh`, `git` and `file` transports, whatever the config says: `ext::`
+  and `<helper>::` run a program with an address the manifest chose. The
+  template is read at the commit (`git ls-tree`, `git cat-file`), no
   checkout. A file's executable bit is its Git mode (`100755`).
 - A missing merge base is rendered again from the locked commit with the
   locked answers.
@@ -375,7 +387,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   past the lock, then syncs. `--latest` first writes the newest release in
   `version`: `^X.Y.Z`, or `X.Y.Z` when the old `version` was a bare version,
   its comment kept.
-- `--offline` never fetches: what `.tpl3k/git/` lacks is an error.
+- `--offline` never fetches: what the cache lacks is an error.
 - `--verbose` prints each `git` command.
 
 ## Decisions
@@ -509,7 +521,7 @@ files.
 ### The merge base lives in a cache (#8)
 
 The lock keeps only the base's hash; its content is stored at each sync in
-`.tpl3k/cache/<hash>`, in the project. `.tpl3k/.gitignore` (`/cache/`, `/git/`)
+`.tpl3k/cache/<hash>`, in the project. `.tpl3k/.gitignore` (`/cache/`)
 keeps it out of Git, as `.ruff_cache` or `.pytest_cache` do.
 
 - Rendering the locked commit again with the locked answers, as first
@@ -517,6 +529,8 @@ keeps it out of Git, as `.ruff_cache` or `.pytest_cache` do.
   old version is gone. The cache works for both.
 - In the project rather than in `~/.cache`: no home folder needed (CI
   containers), the cache goes with the project, no dependency to find it.
+  The bases are only data; the Git repositories, which git runs code from,
+  moved to `~/.cache` (#180): a Git source needs a home folder.
 - Missing base (another machine, fresh clone, `git clean -fdX`): a Git
   source renders it again from the locked commit; a local folder cannot, the
   file is merged with an empty base and every difference is a conflict to
