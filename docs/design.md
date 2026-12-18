@@ -365,8 +365,12 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   commit while it answers the manifest, and fetches only when the manifest
   asks for something else or the commit is missing. Moving within the range
   is `upgrade`'s job.
-- One bare repository per source in `.tpl3k/git/`, next to the merge cache;
-  the template is read at the commit (`git ls-tree`, `git cat-file`), no
+- One bare repository per project and source in the user's cache,
+  `~/.cache/tpl3k/git/<id>` (`$XDG_CACHE_HOME` when set, on every system),
+  never in the project: a bare repository a cloned project brings would run
+  its hooks and config (`core.sshCommand`, `url.*.insteadOf`) on the fetch,
+  without trust. The id hashes the project's path and the URL: a relative
+  path is another repository from another project. The template is read at the commit (`git ls-tree`, `git cat-file`), no
   checkout. A file's executable bit is its Git mode (`100755`).
 - A missing merge base is rendered again from the locked commit with the
   locked answers.
@@ -377,7 +381,7 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   past the lock, then syncs. `--latest` first writes the newest release in
   `version`: `^X.Y.Z`, or `X.Y.Z` when the old `version` was a bare version,
   its comment kept.
-- `--offline` never fetches: what `.tpl3k/git/` lacks is an error.
+- `--offline` never fetches: what the cache lacks is an error.
 - `--verbose` prints each `git` command.
 
 ## Decisions
@@ -511,7 +515,7 @@ files.
 ### The merge base lives in a cache (#8)
 
 The lock keeps only the base's hash; its content is stored at each sync in
-`.tpl3k/cache/<hash>`, in the project. `.tpl3k/.gitignore` (`/cache/`, `/git/`)
+`.tpl3k/cache/<hash>`, in the project. `.tpl3k/.gitignore` (`/cache/`)
 keeps it out of Git, as `.ruff_cache` or `.pytest_cache` do.
 
 - Rendering the locked commit again with the locked answers, as first
@@ -519,6 +523,8 @@ keeps it out of Git, as `.ruff_cache` or `.pytest_cache` do.
   old version is gone. The cache works for both.
 - In the project rather than in `~/.cache`: no home folder needed (CI
   containers), the cache goes with the project, no dependency to find it.
+  The bases are only data; the Git repositories, which git runs code from,
+  moved to `~/.cache` (#180).
 - Missing base (another machine, fresh clone, `git clean -fdX`): a Git
   source renders it again from the locked commit; a local folder cannot, the
   file is merged with an empty base and every difference is a conflict to

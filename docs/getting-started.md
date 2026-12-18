@@ -17,7 +17,7 @@ and writes nothing. See [Trust](templates.md#trust).
 
 Commit everything, `.tpl3k/` included: `project.toml` says which template
 and which answers, `project.lock` what was generated from it. Git ignores
-the two local folders, `.tpl3k/cache/` and `.tpl3k/git/`.
+the local folder, `.tpl3k/cache/`.
 
 ```toml
 # .tpl3k/project.toml

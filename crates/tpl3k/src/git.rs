@@ -1,4 +1,5 @@
-//! Git sources: one bare repository per source under `.tpl3k/git/`, fed by the `git`
+//! Git sources: one bare repository per project and source in the user's cache
+//! (`~/.cache/tpl3k/git/`, `$XDG_CACHE_HOME` when set), fed by the `git`
 //! command (its SSH keys and credential helpers). A template is read at a commit, without a
 //! checkout: `ls-tree` gives the files and their mode, `cat-file` their content.
 
@@ -17,7 +18,7 @@ use crate::template;
 /// The global options that touch Git.
 #[derive(Clone, Copy)]
 pub struct Git {
-    /// Never fetch: what is not in `.tpl3k/git/` is an error.
+    /// Never fetch: what is not in the cache is an error.
     pub offline: bool,
     /// Print each `git` command.
     pub verbose: bool,
@@ -45,9 +46,15 @@ pub struct Repo {
 impl Git {
     pub fn repo(self, root: &Path, src: &str) -> Result<Repo> {
         let url = src.strip_prefix("git+").unwrap_or(src).to_owned();
-        let id = &plan::hash(url.as_bytes())["sha256:".len()..][..16];
         let root = std::path::absolute(root).into_diagnostic()?;
-        let dir = root.join(".tpl3k/git").join(id);
+        // Per project too: a relative path is another repository from another project.
+        let key = format!("{}\n{url}", root.display());
+        let id = &plan::hash(key.as_bytes())["sha256:".len()..][..16];
+        // Never in the project: a repository a project brings would run its hooks and config.
+        let cache = crate::trust::user_dir("XDG_CACHE_HOME", ".cache").ok_or_else(|| {
+            miette!("no cache folder for Git sources: set HOME or XDG_CACHE_HOME")
+        })?;
+        let dir = cache.join("git").join(id);
         let shown = redact(&url);
         Ok(Repo {
             root,
@@ -68,7 +75,6 @@ impl Repo {
         if !self.dir.exists() {
             let dir = self.dir.to_string_lossy();
             self.run(&["init", "--quiet", "--bare", &dir], None)?;
-            crate::sync::ignore_local(&self.root)?;
         }
         let refs = [
             "+refs/heads/*:refs/heads/*",

@@ -77,7 +77,7 @@ pub fn ignore_local(root: &Path) -> Result<()> {
     // `*` was the rule before the manifest and the lock moved in.
     let old = fs::read(&ignore).ok();
     if old.is_none() || old.as_deref() == Some(b"*\n") {
-        write_atomic(&ignore, b"/cache/\n/git/\n", false)?;
+        write_atomic(&ignore, b"/cache/\n", false)?;
     }
     Ok(())
 }

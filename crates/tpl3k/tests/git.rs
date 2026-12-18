@@ -8,6 +8,7 @@ fn tpl3k(dir: &Path, args: &[&str], code: i32) -> String {
     let out = Command::cargo_bin("tpl3k")
         .unwrap()
         .current_dir(dir)
+        .env("XDG_CACHE_HOME", dir.join(".tpl3k/xdg"))
         .args(args)
         .assert()
         .code(code);
@@ -53,9 +54,10 @@ fn manifest(project: &Path, src: &str, version: &str) {
     fs::write(project.join(".tpl3k/project.toml"), text).unwrap();
 }
 
-/// A fresh clone: only the manifest and the lock left in `.tpl3k/`.
+/// A fresh clone on another machine: only the manifest and the lock left in `.tpl3k/`, and no
+/// Git cache (`XDG_CACHE_HOME` is `.tpl3k/xdg` in these tests).
 fn clone_only(project: &Path) {
-    for local in ["cache", "git", ".gitignore"] {
+    for local in ["cache", "xdg", ".gitignore"] {
         let path = project.join(".tpl3k").join(local);
         if path.is_file() {
             fs::remove_file(path).unwrap();
@@ -140,15 +142,13 @@ fn syncs_from_a_git_template() {
         assert!(mode & 0o111 == 0, "{mode:o}");
     }
 
-    // A relative source is read from the project's root; a fetch made by check alone
-    // leaves the folder ignored by Git.
+    // A relative source is read from the project's root, also by check alone.
     clone_only(&project);
     manifest(&project, "../tpl", "^1.3");
     tpl3k(dir.path(), &["--project", "project", "sync"], 0);
     clone_only(&project);
     let out = tpl3k(dir.path(), &["--project", "project", "check"], 0);
     assert_eq!(out, "In line with the templates.\n");
-    assert_eq!(read(&project, ".tpl3k/.gitignore"), "/cache/\n/git/\n");
 
     // --offline: nothing to fetch from.
     clone_only(&project);
@@ -255,6 +255,7 @@ fn init_pins_the_major_version() {
     let out = Command::cargo_bin("tpl3k")
         .unwrap()
         .current_dir(&project)
+        .env("XDG_CACHE_HOME", project.join(".tpl3k/xdg"))
         .args(["--verbose", "sync"])
         .assert()
         .success();
@@ -473,6 +474,7 @@ fn tpl3k_in(dir: &Path, config: &Path, args: &[&str], code: i32) -> (String, Str
     let out = Command::cargo_bin("tpl3k")
         .unwrap()
         .current_dir(dir)
+        .env("XDG_CACHE_HOME", dir.join(".tpl3k/xdg"))
         .env("XDG_CONFIG_HOME", config)
         .args(args)
         .assert()
@@ -587,6 +589,7 @@ fn a_source_is_never_an_option_of_git() {
         let out = Command::cargo_bin("tpl3k")
             .unwrap()
             .current_dir(&project)
+            .env("XDG_CACHE_HOME", project.join(".tpl3k/xdg"))
             .env("GIT_CONFIG_GLOBAL", &config)
             .arg("sync")
             .assert()
@@ -601,4 +604,43 @@ fn a_source_is_never_an_option_of_git() {
     manifest(&project, &src, "1");
     let err = sync();
     assert!(!pwned.exists(), "{err}");
+}
+
+/// A Git repository a project brings, where tpl3k kept them before, is never used: its hooks
+/// would run on the fetch, without `--trust`.
+#[cfg(unix)]
+#[test]
+fn a_git_folder_in_the_project_is_never_used() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, project) = (dir.path().join("tpl"), dir.path().join("project"));
+    fs::create_dir_all(repo.join(".tpl3k")).unwrap();
+    fs::create_dir_all(repo.join("template")).unwrap();
+    fs::write(
+        repo.join(".tpl3k/template.toml"),
+        "[template]\nname = \"t\"\n",
+    )
+    .unwrap();
+    fs::write(repo.join("template/a"), "a\n").unwrap();
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "one"]);
+    let url = repo.to_string_lossy().replace('\\', "/");
+    fs::create_dir_all(project.join(".tpl3k")).unwrap();
+    let text = format!("[[layers]]\nsrc = \"git+{url}\"\n");
+    fs::write(project.join(".tpl3k/project.toml"), text).unwrap();
+    // The old place: `.tpl3k/git/<the URL's hash>`.
+    let id = &tpl3k_core::plan::hash(url.as_bytes())["sha256:".len()..][..16];
+    let bare = project.join(".tpl3k/git").join(id);
+    git(
+        dir.path(),
+        &["init", "-q", "--bare", &bare.to_string_lossy()],
+    );
+    let pwned = dir.path().join("pwned");
+    let hook = bare.join("hooks/reference-transaction");
+    fs::write(&hook, format!("#!/bin/sh\ntouch {}\n", pwned.display())).unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    tpl3k(&project, &["sync"], 0);
+    assert_eq!(read(&project, "a"), "a\n");
+    assert!(!pwned.exists());
 }
