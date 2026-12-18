@@ -1,3 +1,17 @@
+# [0.14.0](https://github.com/pa-decarvalho/tpl3k/compare/0.13.0...0.14.0) - 2026-12-18
+
+### 🚀 Features
+
+- placeholder and multiline prompts (#193) [_(9fa2a310)_](https://github.com/pa-decarvalho/tpl3k/commit/9fa2a31054047312e5a7bcd5ec8c8182b5332c4e)
+
+- gh: and gl: sources on init and add (#192) [_(17460660)_](https://github.com/pa-decarvalho/tpl3k/commit/1746066049b8ad67a67cce8b0f3b7c27dcc8a82c)
+
+- labels for a choice's values (#190) [_(2fc07e8b)_](https://github.com/pa-decarvalho/tpl3k/commit/2fc07e8bdeaee2a8b189418a66e4b9c8655842f3)
+
+### 🐛 Bug Fixes
+
+- macOS binaries and wheels again, a failed publication retried (#194) [_(2b671952)_](https://github.com/pa-decarvalho/tpl3k/commit/2b6719523342125126dc498c53545d1441d6c9fd)
+
 # [0.13.0](https://github.com/pa-decarvalho/tpl3k/compare/0.12.0...0.13.0) - 2026-12-18
 
 ### 🚀 Features
