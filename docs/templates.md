@@ -120,8 +120,9 @@ labels = { gitlab = "GitLab CI (recommended)", github = "GitHub Actions" }
 ```
 
 A choice without a label shows its value. A label is keyed by the choice's
-text: `"3"` for the choice `3`. A label for no choice is an error, as a
-typo. `init --no-sync` shows them next to the values. A `tpl3k` older than
+text: `"3"` for the choice `3`; write a version as a text (`"3.10"`), as a
+number `3.10` is `3.1`. A label for no choice is an error, as a typo, and so
+are two choices shown the same. `init --no-sync` shows them next to the values. A `tpl3k` older than
 0.14 refuses `labels`: set `min_tool_version`.
 
 ### A question only on a condition

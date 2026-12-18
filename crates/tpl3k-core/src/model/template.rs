@@ -366,6 +366,14 @@ impl TemplateSpec {
             {
                 return Err(question(name, &"no choices"));
             }
+            if !q.labels.is_empty() && q.choices.is_empty() {
+                return Err(question(name, &"labels without choices"));
+            }
+            // Two rows shown alike: which is which?
+            let shown: BTreeSet<String> = q.choices.iter().map(|c| q.label(c)).collect();
+            if shown.len() < q.choices.len() {
+                return Err(question(name, &"two choices are shown the same"));
+            }
             if let Some(key) = q
                 .labels
                 .keys()
@@ -655,5 +663,11 @@ mod tests {
             err.contains("labels: \"gitlba\" is not one of its choices"),
             "{err}"
         );
+        let err = spec(r#"{ gitlab = "none" }"#).unwrap_err().to_string();
+        assert!(err.contains("two choices are shown the same"), "{err}");
+        let no_choices =
+            "[template]\nname = \"t\"\n[questions.x]\ntype = \"string\"\nlabels = { a = \"A\" }\n";
+        let err = TemplateSpec::parse(no_choices).unwrap_err().to_string();
+        assert!(err.contains("labels without choices"), "{err}");
     }
 }

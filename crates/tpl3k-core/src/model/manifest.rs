@@ -236,7 +236,7 @@ impl ManifestFile {
                 .choices
                 .iter()
                 .map(|c| match q.labels.get(&super::template::choice_text(c)) {
-                    Some(label) => format!("{c}: {label}"),
+                    Some(label) => format!("{c}: {label:?}"),
                     None => c.to_string(),
                 })
                 .collect();
@@ -625,7 +625,7 @@ default = { x = 1 }
         assert!(text.starts_with(&before), "{text}");
         assert!(
             text.contains(
-                "\n# CI platform (\"github\": GitHub Actions, \"none\")\n# ci =  # required: choice\n\n\
+                "\n# CI platform (\"github\": \"GitHub Actions\", \"none\")\n# ci =  # required: choice\n\n\
                  # Only when {{ ci == 'github' }}\n# owner = \"us\"  # from [shared]\n\n# One\n#\n# tw o\n"
             ),
             "{text}"
