@@ -122,8 +122,11 @@ multiline = true                   # `e` opens $VISUAL or $EDITOR; the text is t
 ```
 
 A `placeholder` is never the answer: Enter on an empty field gives an empty
-text. A question with a `default` is not asked, so it shows neither. An
-older `tpl3k` refuses them: set `min_tool_version`.
+text. A `multiline` answer holds line breaks (the editor's last one is
+dropped): put it where they fit, or `{{ description | tojson }}` in a TOML or
+JSON string. One or the other on a question, not both: the editor shows no
+placeholder. A question with a `default` is not asked, so it shows neither.
+An older `tpl3k` refuses them: set `min_tool_version`.
 
 ### Labels of the choices
 

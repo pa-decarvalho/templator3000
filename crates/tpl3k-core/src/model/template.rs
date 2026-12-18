@@ -409,6 +409,10 @@ impl TemplateSpec {
                     &"placeholder and multiline are for a string",
                 ));
             }
+            // The editor shows no placeholder: it would be lost without a word.
+            if q.placeholder.is_some() && q.multiline {
+                return Err(question(name, &"placeholder or multiline, not both"));
+            }
             // Two rows shown alike: which is which? Without labels, as before: [1, "1"] is
             // picked by index.
             if q.labels.iter().any(Option::is_some) {
@@ -731,15 +735,26 @@ mod tests {
                  placeholder = \"e.g. me\"\nmultiline = true\n"
             ))
         };
-        let q = &spec("string").unwrap().questions["x"];
-        assert_eq!(
-            (q.placeholder.as_deref(), q.multiline),
-            (Some("e.g. me"), true)
-        );
         let err = spec("int").unwrap_err().to_string();
         assert!(
             err.contains("placeholder and multiline are for a string"),
             "{err}"
         );
+        let err = spec("string").unwrap_err().to_string();
+        assert!(err.contains("placeholder or multiline, not both"), "{err}");
+        let one = |option: &str| {
+            let text =
+                format!("[template]\nname = \"t\"\n[questions.x]\ntype = \"string\"\n{option}\n");
+            TemplateSpec::parse(&text)
+                .unwrap()
+                .questions
+                .remove("x")
+                .unwrap()
+        };
+        assert_eq!(
+            one("placeholder = \"e.g. me\"").placeholder.as_deref(),
+            Some("e.g. me")
+        );
+        assert!(one("multiline = true").multiline);
     }
 }
