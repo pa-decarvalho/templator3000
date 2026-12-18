@@ -98,3 +98,72 @@ fn refused_answers_write_nothing() {
     assert!(err.contains("- not no"), "{err}");
     assert_eq!((read("a.txt"), read(".tpl3k/project.toml")), before);
 }
+
+#[test]
+fn data_answers_init_and_add_without_a_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let template = |name: &str| {
+        let t = dir.path().join(name);
+        std::fs::create_dir_all(t.join(".tpl3k")).unwrap();
+        std::fs::create_dir_all(t.join("template")).unwrap();
+        let spec = format!(
+            "[template]\nname = \"{name}\"\n\
+             [questions.who]\ntype = \"string\"\n\
+             [questions.port]\ntype = \"int\"\n\
+             [questions.ci]\ntype = \"bool\"\ndefault = false\n"
+        );
+        std::fs::write(t.join(".tpl3k/template.toml"), spec).unwrap();
+        let text = "{{ who }} {{ port }} {{ ci }}\n";
+        std::fs::write(t.join(format!("template/{name}.txt.j2")), text).unwrap();
+    };
+    template("a");
+    template("b");
+    template("c");
+    // No terminal in a test: an answer missing is an error, never a prompt.
+    let run = |args: &[&str], code: i32| {
+        let mut cmd = Command::cargo_bin("tpl3k").unwrap();
+        cmd.current_dir(dir.path()).args(["--project", "p"]);
+        let out = cmd.args(args).assert().code(code);
+        String::from_utf8(out.get_output().stderr.clone()).unwrap()
+    };
+    let project = dir.path().join("p");
+    let read = |path: &str| std::fs::read_to_string(project.join(path)).unwrap();
+
+    // Typed as `tpl3k set` types them: 8080 an integer, true a bool.
+    run(
+        &[
+            "init",
+            "a",
+            "-d",
+            "who=me",
+            "--data",
+            "port=8080",
+            "-d",
+            "ci=true",
+        ],
+        0,
+    );
+    assert_eq!(read("a.txt"), "me 8080 True\n");
+
+    // From a file, --data winning over it.
+    let file = dir.path().join("answers.toml");
+    std::fs::write(&file, "who = \"file\"\nport = 1\n").unwrap();
+    let file = file.to_string_lossy();
+    run(&["add", "b", "--data-file", &file, "-d", "port=2"], 0);
+    assert_eq!(read("b.txt"), "file 2 False\n");
+
+    // --no-sync: the answers in place of their commented questions.
+    run(
+        &["add", "c", "--no-sync", "-d", "who=you", "-d", "port=3"],
+        0,
+    );
+    let manifest = read(".tpl3k/project.toml");
+    assert!(manifest.contains("who = \"you\""), "{manifest}");
+    assert!(!manifest.contains("# who ="), "{manifest}");
+
+    // Not <key>=<value>, or nothing to answer.
+    let err = run(&["add", "c", "--name", "d", "-d", "who"], 1);
+    assert!(err.contains("expected <key>=<value>"), "{err}");
+    let err = run(&["init", "-d", "who=x"], 1);
+    assert!(err.contains("give its source"), "{err}");
+}

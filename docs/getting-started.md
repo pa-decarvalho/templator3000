@@ -59,6 +59,22 @@ question without a default says `required`: `sync` asks it when it is left so (b
 never asked: answer it there). `tpl3k add --no-sync` does the same
 for one more template.
 
+### Answer from a script
+
+`--data <key>=<value>` (`-d`, repeatable) and `--data-file <toml>` answer
+the template's questions on `init` and `add`, before the first sync:
+
+```console
+$ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example \
+    --project my-app -d project_name=my-app -d python_version=3.13
+```
+
+A value is read as in `tpl3k set`: `8080` an integer, `true` a boolean,
+`["a", "b"]` a list, anything else a text. A file holds `key = value`
+lines; a `--data` wins over the file. The answers go into the manifest, as
+if written there. Without a terminal tpl3k asks nothing: a question left
+without an answer or a default is an error.
+
 ## Edit it
 
 The files are yours: change them, delete them. `tpl3k status` says, for
