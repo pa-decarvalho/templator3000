@@ -107,6 +107,30 @@ be rendered again, so your changes would conflict with the template's.
 
 The defaults are checked as the answers are, when the template loads.
 
+### Labels of the choices
+
+A choice written `{ value = ..., label = "..." }` is shown by its label in
+the prompt; the manifest keeps the value:
+
+```toml
+[questions.ci]
+type = "choice"
+choices = [
+  { value = "gitlab", label = "GitLab CI (recommended)" },
+  { value = "github", label = "GitHub Actions" },
+  "none",
+]
+```
+
+A choice without a label shows its value. A table in `choices` is always
+a labelled choice: `value`, not a table, and a `label` that is not empty.
+Two choices shown the same are an error. `init --no-sync` shows the labels
+next to the values.
+
+Set `min_tool_version = "0.14"`: an older `tpl3k` takes the whole table as
+the answer, without an error, and the files compare it with `"gitlab"` in
+vain.
+
 ### A question only on a condition
 
 ```toml
