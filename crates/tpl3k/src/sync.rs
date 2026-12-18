@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use miette::{IntoDiagnostic, Result, WrapErr, bail};
-use tpl3k_core::model::{Lock, LockLayer, ManifestFile, Tree};
+use tpl3k_core::model::{Lock, LockLayer, ManifestFile, Question, Tree};
 use tpl3k_core::plan::{self, Action, Inputs, Plan, Target};
 use tpl3k_core::{Error, render, resolve};
 
@@ -177,21 +177,24 @@ pub fn prepare(
         } else {
             (None, None, template::read(&root.join(&layer.src))?)
         };
+        // A layer generated for the first time asks every question, as `init` and `add` do.
+        let first = locked.is_none_or(|l| l.src != layer.src);
         let mut asked = Vec::new();
         let answers = loop {
-            let ask = |name: &str, q: &_| {
+            let ask = |name: &str, q: &Question| {
                 let value = if no_input {
                     None
                 } else {
                     template::ask(name, q)
                 };
-                if let Some(v) = &value {
+                // The default kept goes not to the manifest: the project follows the template's.
+                if let Some(v) = value.as_ref().filter(|v| q.default.as_ref() != Some(*v)) {
                     asked.push((name.to_owned(), v.clone()));
                 }
                 value
             };
-            let answers =
-                resolve::resolve_answers(&spec, &layer.answers, &manifest.manifest().shared, ask)?;
+            let shared = &manifest.manifest().shared;
+            let answers = resolve::resolve_answers(&spec, &layer.answers, shared, first, ask)?;
             match render::check_answers(&spec, &answers, &exported) {
                 // What was typed is not lost with the command: asked again.
                 Err(e @ Error::RefusedAnswers { .. }) if !asked.is_empty() => {
@@ -235,8 +238,6 @@ pub fn prepare(
             }
         }
         if synced {
-            // Another template under the layer's name: generated for the first time.
-            let first = locked.is_none_or(|l| l.src != layer.src);
             let env = vec![
                 ("TPL3K_LAYER", layer.name().to_owned()),
                 ("TPL3K_FIRST", first.to_string()),

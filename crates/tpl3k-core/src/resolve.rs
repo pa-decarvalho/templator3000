@@ -126,12 +126,15 @@ fn version_error(src: &str, reason: &str) -> Error {
 }
 
 /// The answer of each question: the layer's answers, then the project's `[shared]`, then the
-/// template's default, then `ask` (the CLI's prompt; `None` when it cannot ask). A question
-/// whose `when` gives `false` takes its default, or is left out: its answers are ignored.
+/// template's default, then `ask` (the CLI's prompt; `None` when it cannot ask). With
+/// `ask_defaults` (a layer's first generation), a question with a default is asked too, its
+/// default filled in, and takes it when `ask` cannot. A question whose `when` gives `false`
+/// takes its default, or is left out: its answers are ignored.
 pub fn resolve_answers(
     spec: &TemplateSpec,
     answers: &toml::Table,
     shared: &toml::Table,
+    ask_defaults: bool,
     mut ask: impl FnMut(&str, &Question) -> Option<toml::Value>,
 ) -> Result<toml::Table, Error> {
     let mut resolved = toml::Table::new();
@@ -145,13 +148,12 @@ pub fn resolve_answers(
             }
             continue;
         }
-        let value = match answers
-            .get(name)
-            .or_else(|| shared.get(name))
-            .or(q.default.as_ref())
-        {
-            Some(v) => v.clone(),
-            None => ask(name, q).ok_or_else(|| Error::MissingAnswer(name.clone()))?,
+        let value = match (answers.get(name).or_else(|| shared.get(name)), &q.default) {
+            (Some(v), _) => v.clone(),
+            (None, Some(default)) if !ask_defaults => default.clone(),
+            (None, default) => ask(name, q)
+                .or_else(|| default.clone())
+                .ok_or_else(|| Error::MissingAnswer(name.clone()))?,
         };
         check(name, q, &value)?;
         resolved.insert(name.clone(), value);
@@ -217,17 +219,47 @@ default = ["a"]
     }
 
     #[test]
+    fn a_first_generation_asks_the_defaults_too() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let mut seen = Vec::new();
+        let asked = |name: &str, _: &Question| {
+            seen.push(name.to_owned());
+            (name != "tags").then(|| toml::Value::from(if name == "name" { "me" } else { "3.11" }))
+        };
+        let r = resolve_answers(&spec, &table(""), &table(""), true, asked).unwrap();
+        assert_eq!(seen, ["name", "version", "tags"]);
+        assert_eq!(r["version"].as_str(), Some("3.11"));
+        // Not asked (no terminal, a table): the default.
+        assert_eq!(r["tags"], toml::Value::Array(vec!["a".into()]));
+        // An answer given is not asked again.
+        let r = resolve_answers(
+            &spec,
+            &table("version = \"3.12\""),
+            &table(""),
+            true,
+            |n, _| {
+                assert_ne!(n, "version");
+                Some("x".into())
+            },
+        );
+        assert!(r.is_err(), "x is not a choice of tags");
+    }
+
+    #[test]
     fn precedence_answers_shared_default_ask() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let asked = |_: &str, _: &Question| Some(toml::Value::from("asked"));
-        let r = resolve_answers(&spec, &table(""), &table(""), asked).unwrap();
+        let r = resolve_answers(&spec, &table(""), &table(""), false, asked).unwrap();
         assert_eq!(r["name"].as_str(), Some("asked"));
         assert_eq!(r["version"].as_str(), Some("3.12"));
         let shared = table("name = \"from-shared\"\nversion = \"3.11\"");
-        let r = resolve_answers(&spec, &table(""), &shared, |_, _| None).unwrap();
+        let r = resolve_answers(&spec, &table(""), &shared, false, |_, _| None).unwrap();
         assert_eq!(r["name"].as_str(), Some("from-shared"));
         assert_eq!(r["version"].as_str(), Some("3.11"));
-        let r = resolve_answers(&spec, &table("name = \"layer\""), &shared, |_, _| None).unwrap();
+        let r = resolve_answers(&spec, &table("name = \"layer\""), &shared, false, |_, _| {
+            None
+        })
+        .unwrap();
         assert_eq!(r["name"].as_str(), Some("layer"));
         // Questions come back in declaration order.
         assert_eq!(r.keys().collect::<Vec<_>>(), ["name", "version", "tags"]);
@@ -243,10 +275,10 @@ default = ["a"]
         .unwrap();
         let asked = |name: &str, _: &Question| Some(toml::Value::from(name));
         let given = table("docker = false\nregistry = \"r\"\ntag = \"t\"");
-        let r = resolve_answers(&spec, &given, &table("registry = \"v\""), asked).unwrap();
+        let r = resolve_answers(&spec, &given, &table("registry = \"v\""), false, asked).unwrap();
         // Hidden: no answer used, the default or nothing.
         assert_eq!(r, table("docker = false\ntag = \"latest\""));
-        let r = resolve_answers(&spec, &table("docker = true"), &table(""), asked).unwrap();
+        let r = resolve_answers(&spec, &table("docker = true"), &table(""), false, asked).unwrap();
         assert_eq!(r["registry"].as_str(), Some("registry"));
         assert_eq!(r["tag"].as_str(), Some("latest"));
 
@@ -260,6 +292,7 @@ default = ["a"]
             &TemplateSpec::parse(text).unwrap(),
             &table(""),
             &table(""),
+            false,
             asked,
         );
         assert!(matches!(r, Err(Error::InvalidTemplate(m)) if m.contains("questions.x")));
@@ -270,7 +303,7 @@ default = ["a"]
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let none = |_: &str, _: &Question| None;
         assert!(matches!(
-            resolve_answers(&spec, &table(""), &table(""), none),
+            resolve_answers(&spec, &table(""), &table(""), false, none),
             Err(Error::MissingAnswer(n)) if n == "name"
         ));
         for bad in [
@@ -279,7 +312,7 @@ default = ["a"]
             "name = \"ok\"\nversion = \"2.7\"",
             "name = \"ok\"\ntags = [\"c\"]",
         ] {
-            let r = resolve_answers(&spec, &table(bad), &table(""), none);
+            let r = resolve_answers(&spec, &table(bad), &table(""), false, none);
             assert!(matches!(r, Err(Error::InvalidAnswer { .. })), "{bad}");
         }
     }

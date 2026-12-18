@@ -398,14 +398,21 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 - `init` from a Git template resolved to a release writes `version =
   "^X.Y.Z"`, as `cargo add` does: `upgrade` then keeps compatible versions
   (the same major; the same minor for 0.x).
-- A question with a default is not asked. To show them all, `init` and `add`
-  take `--no-sync` (#121): only the manifest is written, the questions as
+- A layer's first generation (`init`, `add`, its first `sync`) asks, in a
+  terminal, every question, its default filled in, as Copier does (#195);
+  only an answer that differs from the default goes to the manifest, so that
+  a default stays the template's and is not frozen in the project. Later
+  syncs ask only a new question without a default. Without a terminal or
+  with `--no-input`, the defaults. Ctrl-C stops tpl3k (a default is not
+  taken in silence). At first (#121) a question with a default was never
+  asked: a first-time user saw no prompt. Rejected: `--ask-all`, which only
+  helps those who know it. `init` and `add`
+  also take `--no-sync` (#121): only the manifest is written, the questions as
   comments under `[layers.answers]`, so that a default stays the template's
   and is not frozen in the project. A question without a default is a comment
   too, marked `required`: `sync` asks it (not a table), or fails with
   `--no-input`.
-  Rejected: asking every question with its default proposed, as Copier does
-  (many prompts in a row). These comments stay with their layer: `add` writes
+  These comments stay with their layer: `add` writes
   at the end of the manifest, `set` and a prompt put the answer in place of
   its comment, `remove` takes the layer's commented answers with it and
   leaves the other comments.
