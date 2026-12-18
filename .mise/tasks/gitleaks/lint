@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Secrets committed by mistake, in the whole history"
+set -euo pipefail
+gitleaks git --no-banner --redact .

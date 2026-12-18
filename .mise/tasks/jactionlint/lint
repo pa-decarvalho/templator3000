@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="GitHub Actions workflows: syntax, expressions, shellcheck on run: (zizmor does security)"
+set -euo pipefail
+jactionlint --profile correctness

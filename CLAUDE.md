@@ -28,7 +28,8 @@ settle an open decision (label `question`) alone: ask, then note it in
   example, that PR is ready before the release. The user decides both
   releases.
 - Tools in `.mise/config.toml`, tasks in `.mise/tasks/<tool>/<stage>`
-  (`mise run cargo:lint`); `mise run lint` (rustfmt, Clippy, typos)
+  (`mise run cargo:lint`); `mise run lint` (rustfmt, Clippy, typos, cargo-deny, zizmor,
+  jactionlint, shellcheck, gitleaks)
   and `mise run test` before finishing; CI (`.github/workflows/`) runs them
   on every PR.
 - Releases: Releasaurus (`mise run release` on `main`) keeps a release PR

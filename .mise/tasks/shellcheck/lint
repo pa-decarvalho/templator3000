@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="The tasks' shell scripts"
+set -euo pipefail
+shellcheck .mise/tasks/*/*
