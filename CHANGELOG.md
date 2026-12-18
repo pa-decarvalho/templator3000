@@ -1,3 +1,15 @@
+# [0.13.0](https://github.com/pa-decarvalho/tpl3k/compare/0.12.0...0.13.0) - 2026-12-18
+
+### 🚀 Features
+
+- answers on the command line for init and add (#187) [_(d13dffe8)_](https://github.com/pa-decarvalho/tpl3k/commit/d13dffe8bbcb0a3f8742deee2aa2a34322fa2095)
+
+- include and import the template's own parts (#178) [_(319b1fe2)_](https://github.com/pa-decarvalho/tpl3k/commit/319b1fe24616aec144f69856d6bfd8528f0e756d)
+
+### 🐛 Bug Fixes
+
+- a cloned project can no longer make git run a command (#182) [_(f058d835)_](https://github.com/pa-decarvalho/tpl3k/commit/f058d8354d3b8fd7def813b14c2c33e205360a07)
+
 # [0.12.0](https://github.com/pa-decarvalho/tpl3k/compare/0.11.1...0.12.0) - 2026-12-17
 
 ### 🚀 Features
