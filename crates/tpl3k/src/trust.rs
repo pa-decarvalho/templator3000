@@ -10,12 +10,13 @@ pub fn config_path() -> Option<PathBuf> {
     Some(user_dir("XDG_CONFIG_HOME", ".config")?.join("config.toml"))
 }
 
-/// `$<xdg>/tpl3k`, else `~/<fallback>/tpl3k`, on every system.
+/// `$<xdg>/tpl3k`, else `~/<fallback>/tpl3k`, on every system. A relative value is ignored, as
+/// XDG says: it would name a folder of the project, which a cloned project can bring.
 pub fn user_dir(xdg: &str, fallback: &str) -> Option<PathBuf> {
     let var = |name| {
         std::env::var_os(name)
-            .filter(|v| !v.is_empty())
             .map(PathBuf::from)
+            .filter(|v| v.is_absolute())
     };
     let dir = var(xdg).or_else(|| {
         var("HOME")

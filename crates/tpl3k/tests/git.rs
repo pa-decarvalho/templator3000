@@ -144,9 +144,11 @@ fn syncs_from_a_git_template() {
 
     // A relative source is read from the project's root, also by check alone.
     clone_only(&project);
+    let _ = fs::remove_dir_all(dir.path().join(".tpl3k/xdg"));
     manifest(&project, "../tpl", "^1.3");
     tpl3k(dir.path(), &["--project", "project", "sync"], 0);
     clone_only(&project);
+    fs::remove_dir_all(dir.path().join(".tpl3k/xdg")).unwrap();
     let out = tpl3k(dir.path(), &["--project", "project", "check"], 0);
     assert_eq!(out, "In line with the templates.\n");
 
@@ -585,12 +587,21 @@ fn a_source_is_never_an_option_of_git() {
     // A user config that allows every transport: tpl3k still refuses `ext::`.
     let config = dir.path().join("gitconfig");
     fs::write(&config, "[protocol]\n\tallow = always\n").unwrap();
+    // A remote helper on the PATH, as `git-remote-codecommit` would be.
+    use std::os::unix::fs::PermissionsExt;
+    let bin = dir.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let helper = bin.join("git-remote-foo");
+    fs::write(&helper, format!("#!/bin/sh\ntouch {}\n", pwned.display())).unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let sync = || {
         let out = Command::cargo_bin("tpl3k")
             .unwrap()
             .current_dir(&project)
             .env("XDG_CACHE_HOME", project.join(".tpl3k/xdg"))
             .env("GIT_CONFIG_GLOBAL", &config)
+            .env("PATH", &path)
             .arg("sync")
             .assert()
             .code(1);
@@ -605,10 +616,14 @@ fn a_source_is_never_an_option_of_git() {
     let err = sync();
     assert!(err.contains("strange pathname"), "{err}");
     assert!(!pwned.exists(), "{err}");
-    let src = format!("ext::sh -c touch% {}", pwned.display());
-    manifest(&project, &src, "1");
-    let err = sync();
-    assert!(!pwned.exists(), "{err}");
+    for src in [
+        format!("ext::sh -c touch% {}", pwned.display()),
+        "foo::x".to_owned(),
+    ] {
+        manifest(&project, &src, "1");
+        let err = sync();
+        assert!(!pwned.exists(), "{src}: {err}");
+    }
 }
 
 /// A Git repository a project brings, where tpl3k kept them before, is never used: its hooks
@@ -645,7 +660,17 @@ fn a_git_folder_in_the_project_is_never_used() {
     let hook = bare.join("hooks/reference-transaction");
     fs::write(&hook, format!("#!/bin/sh\ntouch {}\n", pwned.display())).unwrap();
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
-    tpl3k(&project, &["sync"], 0);
+    // A relative XDG_CACHE_HOME would name a folder of the project: ignored, ~/.cache instead.
+    let home = dir.path().join("home");
+    Command::cargo_bin("tpl3k")
+        .unwrap()
+        .current_dir(&project)
+        .env("XDG_CACHE_HOME", ".tpl3k")
+        .env("HOME", &home)
+        .arg("sync")
+        .assert()
+        .success();
     assert_eq!(read(&project, "a"), "a\n");
     assert!(!pwned.exists());
+    assert!(home.join(".cache/tpl3k/git").is_dir());
 }

@@ -31,6 +31,18 @@
 
 `tpl3k <command> --help` lists a command's own options.
 
+## Git sources
+
+A Git source needs `git` 2.30 or newer, and `HOME` (or an absolute
+`XDG_CACHE_HOME`): tpl3k keeps one bare repository per source in
+`~/.cache/tpl3k/git/`, never in the project. Deleting that folder is safe:
+the next sync fetches again. A project made before 0.13 also has a
+`.tpl3k/git/` folder that is no longer used: delete it.
+
+tpl3k fetches only over `https`, `http`, `ssh`, `git` and local paths,
+whatever the Git config allows: no `ext::` and no `<helper>::` source,
+which would let a manifest run a command.
+
 ## Shell completion
 
 Tab completes the commands and their options once your shell loads the

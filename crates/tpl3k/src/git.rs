@@ -4,6 +4,7 @@
 //! checkout: `ls-tree` gives the files and their mode, `cat-file` their content.
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -47,8 +48,18 @@ impl Git {
     pub fn repo(self, root: &Path, src: &str) -> Result<Repo> {
         let url = src.strip_prefix("git+").unwrap_or(src).to_owned();
         let root = std::path::absolute(root).into_diagnostic()?;
-        // Per project too: a relative path is another repository from another project.
-        let key = format!("{}\n{url}", root.display());
+        // A URL is the same repository from every project; a path is the folder it names, so a
+        // relative one from another project is another repository.
+        let remote = url.contains(':') && !Path::new(&url).is_absolute();
+        let key = if remote {
+            url.clone()
+        } else {
+            let path = root.join(&url);
+            fs::canonicalize(&path)
+                .unwrap_or(path)
+                .display()
+                .to_string()
+        };
         let id = &plan::hash(key.as_bytes())["sha256:".len()..][..16];
         // Never in the project: a repository a project brings would run its hooks and config.
         let cache = crate::trust::user_dir("XDG_CACHE_HOME", ".cache").ok_or_else(|| {
@@ -74,7 +85,7 @@ impl Repo {
         }
         if !self.dir.exists() {
             let dir = self.dir.to_string_lossy();
-            self.run(&["init", "--quiet", "--bare", &dir], None)?;
+            self.run(&["init", "--quiet", "--bare", "--", &dir], None)?;
         }
         let refs = [
             "+refs/heads/*:refs/heads/*",
@@ -265,8 +276,24 @@ impl Repo {
 
     fn git_with(&self, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
         let dir = self.dir.to_string_lossy();
-        // `ext::<command>` is a transport that runs the command: never, whatever the config says.
-        let mut all = vec!["-c", "protocol.ext.allow=never", "--git-dir", &dir];
+        // Only these transports, whatever the config says: `ext::<command>` runs the command,
+        // `<helper>::<address>` a `git-remote-<helper>` with an address the manifest chose.
+        let mut all = vec![
+            "-c",
+            "protocol.allow=never",
+            "-c",
+            "protocol.https.allow=always",
+            "-c",
+            "protocol.http.allow=always",
+            "-c",
+            "protocol.ssh.allow=always",
+            "-c",
+            "protocol.git.allow=always",
+            "-c",
+            "protocol.file.allow=always",
+            "--git-dir",
+            &dir,
+        ];
         all.extend(args);
         self.run(&all, input)
     }

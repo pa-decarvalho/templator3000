@@ -369,8 +369,14 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   `~/.cache/tpl3k/git/<id>` (`$XDG_CACHE_HOME` when set, on every system),
   never in the project: a bare repository a cloned project brings would run
   its hooks and config (`core.sshCommand`, `url.*.insteadOf`) on the fetch,
-  without trust. The id hashes the project's path and the URL: a relative
-  path is another repository from another project. The template is read at the commit (`git ls-tree`, `git cat-file`), no
+  without trust. The id hashes the URL, or for a path the folder it names
+  (canonical): a relative path is another repository from another project.
+  A relative `XDG_CACHE_HOME` is ignored (XDG says so; it would name a
+  folder of the project). No home: an error, not `/tmp`, which other users
+  can write. Git 2.30 or newer, for `--end-of-options`. Only the `https`,
+  `http`, `ssh`, `git` and `file` transports, whatever the config says: `ext::`
+  and `<helper>::` run a program with an address the manifest chose. The
+  template is read at the commit (`git ls-tree`, `git cat-file`), no
   checkout. A file's executable bit is its Git mode (`100755`).
 - A missing merge base is rendered again from the locked commit with the
   locked answers.
@@ -524,7 +530,7 @@ keeps it out of Git, as `.ruff_cache` or `.pytest_cache` do.
 - In the project rather than in `~/.cache`: no home folder needed (CI
   containers), the cache goes with the project, no dependency to find it.
   The bases are only data; the Git repositories, which git runs code from,
-  moved to `~/.cache` (#180).
+  moved to `~/.cache` (#180): a Git source needs a home folder.
 - Missing base (another machine, fresh clone, `git clean -fdX`): a Git
   source renders it again from the locked commit; a local folder cannot, the
   file is merged with an empty base and every difference is a conflict to
