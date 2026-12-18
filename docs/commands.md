@@ -21,7 +21,8 @@
 `init` and `add` take a short source: `gh:<owner>/<repo>` for GitHub,
 `gl:<group>/<project>` for GitLab (subgroups too). The manifest keeps the
 full URL, `https://github.com/<owner>/<repo>.git`: write that one in
-`.tpl3k/project.toml` and in `trusted_sources`.
+`.tpl3k/project.toml` and in `trusted_sources`. A local folder whose name
+starts with `gh:` is `./gh:…`.
 
 ## Options
 

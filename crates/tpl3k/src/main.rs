@@ -50,7 +50,8 @@ enum Format {
 enum Command {
     /// Create .tpl3k/project.toml; with a template, ask the missing answers, then sync
     Init {
-        /// Template to use as the first layer
+        /// Template to use as the first layer: a folder, a Git URL, gh:<owner>/<repo> or
+        /// gl:<group>/<project>
         src: Option<String>,
         /// Only write the manifest, with the template's questions to answer there
         #[arg(long)]
@@ -60,6 +61,7 @@ enum Command {
     },
     /// Add a layer, ask its missing answers, then sync
     Add {
+        /// A folder, a Git URL, gh:<owner>/<repo> or gl:<group>/<project>
         src: String,
         /// A tag or a semver range ("^2.1"); a Git release gets "^X.Y.Z" by default
         #[arg(long)]
@@ -204,9 +206,9 @@ fn run(cli: Cli) -> Result<u8> {
                 ));
             }
             let answers = answers.answers()?;
+            let src = src.map(|s| expand_source(&s)).transpose()?;
             // The folder exists before the source is stored relative to it.
             std::fs::create_dir_all(&cli.project).into_diagnostic()?;
-            let src = src.map(|s| expand_source(&s)).transpose()?;
             let src = src.map(|s| relative_to_root(&cli.project, s));
             let mut new = ManifestFile::new(src.as_deref());
             // `init` refuses an existing manifest: nothing to fetch then.
@@ -482,11 +484,15 @@ fn expand_source(src: &str) -> Result<String> {
     let path = path.trim_end_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path);
     let parts: Vec<&str> = path.split('/').collect();
-    let named = parts.len() >= 2
-        && parts
-            .iter()
-            .all(|p| !p.is_empty() && *p != "." && *p != "..");
-    if !named || path.starts_with('-') || (host == "github.com" && parts.len() != 2) {
+    // Names only: no URL syntax (`?`, `#`, `%`), no option (`-`), no `.` or `..`.
+    let name = |p: &&str| {
+        !p.is_empty()
+            && !p.starts_with(['-', '.'])
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    };
+    let named = parts.len() >= 2 && parts.iter().all(name);
+    if !named || (host == "github.com" && parts.len() != 2) {
         return Err(miette!(
             "{src:?}: expected gh:<owner>/<repo> or gl:<group>/<project>"
         ));
@@ -542,7 +548,21 @@ mod tests {
         ] {
             assert_eq!(ok(src), src);
         }
-        for bad in ["gh:o", "gh:o/r/x", "gh:/r", "gh:o/../r", "gh:-o/r", "gl:g"] {
+        assert_eq!(ok("gh:o.k/r_1-x"), "https://github.com/o.k/r_1-x.git");
+        for bad in [
+            "gh:o",
+            "gh:o/r/x",
+            "gh:/r",
+            "gh:o/../r",
+            "gh:-o/r",
+            "gl:g",
+            "gl:g/-x",
+            "gh:o/%2E%2E",
+            "gh:o/r#x",
+            "gh:o/r?x",
+            "gh:o/r x",
+            "gh:o/.r",
+        ] {
             assert!(expand_source(bad).is_err(), "{bad}");
         }
     }
