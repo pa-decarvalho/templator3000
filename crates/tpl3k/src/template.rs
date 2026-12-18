@@ -5,6 +5,8 @@ use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use inquire::{Confirm, CustomType, Editor, MultiSelect, Select, Text};
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
 use tpl3k_core::model::{self, FileEntry, Question, QuestionType, TemplateSpec, Tree};
@@ -193,70 +195,114 @@ fn set_executable(_: &fs::File) -> io::Result<()> {
     Ok(())
 }
 
-/// Asks one question in the terminal; `None` without a terminal, on cancel, or for a
-/// `table` question (it must come from the manifest).
+/// Asks one question in the terminal, its default filled in; `None` without a terminal, on
+/// Esc, or for a `table` question (it must come from the manifest). Ctrl-C stops tpl3k.
 pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
-    if !io::stdin().is_terminal() {
+    if !io::stdin().is_terminal() || INTERRUPTED.load(Ordering::Relaxed) {
         return None;
     }
     let help = q.help.as_deref().unwrap_or("");
     let labels: Vec<String> = (0..q.choices.len()).map(|i| q.label(i)).collect();
+    let default = q.default.as_ref();
+    let text = default.and_then(toml::Value::as_str).unwrap_or("");
+    let index = |v: &toml::Value| q.choices.iter().position(|c| c == v);
     let value = match q.kind {
         QuestionType::String if q.multiline => {
-            let text = match Editor::new(name).with_help_message(help).prompt() {
-                Ok(text) => text,
-                // Not a cancel: the editor could not run. Say why, as the answer is missing.
-                Err(e) => {
-                    use inquire::InquireError::{OperationCanceled, OperationInterrupted};
-                    if !matches!(e, OperationCanceled | OperationInterrupted) {
-                        eprintln!("{name}: the editor failed ({e}): set $VISUAL or $EDITOR");
-                    }
-                    return None;
-                }
-            };
+            let prompt = Editor::new(name).with_help_message(help);
             // The newline an editor ends a file with is not part of the answer.
-            text.trim_end_matches(['\n', '\r']).into()
+            answered(name, prompt.with_predefined_text(text).prompt())?
+                .trim_end_matches(['\n', '\r'])
+                .into()
         }
-        QuestionType::String => Text::new(name)
-            .with_help_message(help)
-            .with_placeholder(q.placeholder.as_deref().unwrap_or(""))
-            .prompt()
-            .ok()?
-            .into(),
-        QuestionType::Int => CustomType::<i64>::new(name)
-            .with_help_message(help)
-            .prompt()
-            .ok()?
-            .into(),
-        QuestionType::Bool => Confirm::new(name)
-            .with_help_message(help)
-            .prompt()
-            .ok()?
-            .into(),
+        QuestionType::String => {
+            // Filled in as text to edit: the field can still be emptied.
+            let prompt = Text::new(name)
+                .with_help_message(help)
+                .with_placeholder(q.placeholder.as_deref().unwrap_or(""))
+                .with_initial_value(text);
+            answered(name, prompt.prompt())?.into()
+        }
+        QuestionType::Int => {
+            let mut prompt = CustomType::<i64>::new(name).with_help_message(help);
+            if let Some(n) = default.and_then(toml::Value::as_integer) {
+                prompt = prompt.with_default(n);
+            }
+            answered(name, prompt.prompt())?.into()
+        }
+        QuestionType::Bool => {
+            let mut prompt = Confirm::new(name).with_help_message(help);
+            if let Some(b) = default.and_then(toml::Value::as_bool) {
+                prompt = prompt.with_default(b);
+            }
+            answered(name, prompt.prompt())?.into()
+        }
         // By index: two choices may show the same label (1 and "1").
         QuestionType::Choice => {
-            let chosen = Select::new(name, labels)
-                .with_help_message(help)
-                .raw_prompt()
-                .ok()?;
+            let start = default.and_then(index).unwrap_or(0);
+            let prompt = Select::new(name, labels).with_help_message(help);
+            let chosen = answered(name, prompt.with_starting_cursor(start).raw_prompt())?;
             q.choices[chosen.index].clone()
         }
         QuestionType::Multichoice => {
-            let chosen = MultiSelect::new(name, labels)
-                .with_help_message(help)
-                .raw_prompt()
-                .ok()?;
-            toml::Value::Array(chosen.iter().map(|c| q.choices[c.index].clone()).collect())
+            let picked: Vec<usize> = default
+                .and_then(toml::Value::as_array)
+                .map(|a| a.iter().filter_map(index).collect())
+                .unwrap_or_default();
+            let prompt = MultiSelect::new(name, labels).with_help_message(help);
+            let chosen = answered(name, prompt.with_default(&picked).raw_prompt())?;
+            let mut indexes: Vec<usize> = chosen.iter().map(|c| c.index).collect();
+            // The default's ticks kept: the default itself, in its order, so it is not stored.
+            indexes.sort_unstable();
+            let mut kept = picked.clone();
+            kept.sort_unstable();
+            kept.dedup();
+            if default.is_some() && kept == indexes {
+                return default.cloned();
+            }
+            toml::Value::Array(indexes.iter().map(|&i| q.choices[i].clone()).collect())
         }
         QuestionType::List => {
-            let text = Text::new(name)
-                .with_help_message("comma separated")
-                .prompt()
-                .ok()?;
+            let items: Vec<&str> = default
+                .and_then(toml::Value::as_array)
+                .map(|a| a.iter().filter_map(toml::Value::as_str).collect())
+                .unwrap_or_default();
+            let joined = items.join(", ");
+            let prompt = Text::new(name).with_help_message("comma separated");
+            let text = answered(name, prompt.with_initial_value(&joined).prompt())?;
+            // Left as filled in: the default itself (an item may hold a comma).
+            if default.is_some() && text == joined {
+                return default.cloned();
+            }
             let items = text.split(',').map(str::trim).filter(|s| !s.is_empty());
             toml::Value::Array(items.map(toml::Value::from).collect())
         }
         QuestionType::Table => return None,
     };
     Some(value)
+}
+
+/// Ctrl-C at a prompt: no other question is asked, and the command stops (`sync` checks it,
+/// so that `add` puts the manifest back), rather than a default taken in silence.
+pub static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
+/// A prompt's answer; `None` on Esc, Ctrl-C (see `INTERRUPTED`) or an error, which is said.
+fn answered<T>(name: &str, result: inquire::error::InquireResult<T>) -> Option<T> {
+    use inquire::InquireError::{IO, OperationCanceled, OperationInterrupted};
+    match result {
+        Ok(value) => Some(value),
+        Err(OperationInterrupted) => {
+            INTERRUPTED.store(true, Ordering::Relaxed);
+            None
+        }
+        Err(OperationCanceled) => None,
+        // The editor's: it could not run.
+        Err(e @ IO(_)) => {
+            eprintln!("{name}: {e}; for an editor, set $VISUAL or $EDITOR");
+            None
+        }
+        Err(e) => {
+            eprintln!("{name}: {e}");
+            None
+        }
+    }
 }

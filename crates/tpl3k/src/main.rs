@@ -338,7 +338,7 @@ fn run(cli: Cli) -> Result<u8> {
 fn render(src: &Path, dest: &Path) -> Result<()> {
     let (spec, files) = template::read(src)?;
     let empty = toml::Table::new();
-    let answers = resolve::resolve_answers(&spec, &empty, &empty, template::ask)?;
+    let answers = resolve::resolve_answers(&spec, &empty, &empty, false, template::ask)?;
     render::check_answers(&spec, &answers, &empty)?;
     let (tree, _) = render::render(&spec, &files, &answers, &empty)?;
     template::write(dest, &tree)?;

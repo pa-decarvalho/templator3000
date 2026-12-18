@@ -35,8 +35,13 @@ minor for `0.x`).
 
 ### See every question first
 
-A question that has a default is not asked. To see them all, stop before the
-sync:
+In a terminal, `init` and `add` ask every question, its default filled in.
+Only an answer that differs from the default goes to the manifest: keep a
+default and the project follows the template's, when a new release changes
+it (`tpl3k set` freezes it). Without a terminal, or with `--no-input`, the
+defaults are taken. Later syncs ask only a new question without a default.
+
+To read and answer them in a file instead, stop before the sync:
 
 ```console
 $ tpl3k init https://github.com/pa-decarvalho/tpl3k-template-example --project my-app --no-sync
