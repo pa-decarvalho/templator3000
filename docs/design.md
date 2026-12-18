@@ -202,6 +202,9 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   a `table` answer is never asked. Every answer is checked against its type,
   its `choices` and its `validate`; so are the defaults, when the template
   loads.
+- `placeholder` and `multiline` on a `string` (#170), as Copier's: for the
+  prompt only, the answer is the same text. `multiline` is inquire's editor
+  prompt (`$VISUAL`, `$EDITOR`), `e` to open it.
 - A choice's label (#169): `{ value = ..., label = "..." }` in `choices`,
   next to plain values, as Copier's mapping of labels to values. Each label
   is beside its value: no key to copy, so no typo, and a number keeps its

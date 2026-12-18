@@ -5,7 +5,7 @@ use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 
-use inquire::{Confirm, CustomType, MultiSelect, Select, Text};
+use inquire::{Confirm, CustomType, Editor, MultiSelect, Select, Text};
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
 use tpl3k_core::model::{self, FileEntry, Question, QuestionType, TemplateSpec, Tree};
 
@@ -202,8 +202,14 @@ pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
     let help = q.help.as_deref().unwrap_or("");
     let labels: Vec<String> = (0..q.choices.len()).map(|i| q.label(i)).collect();
     let value = match q.kind {
+        QuestionType::String if q.multiline => Editor::new(name)
+            .with_help_message(help)
+            .prompt()
+            .ok()?
+            .into(),
         QuestionType::String => Text::new(name)
             .with_help_message(help)
+            .with_placeholder(q.placeholder.as_deref().unwrap_or(""))
             .prompt()
             .ok()?
             .into(),
