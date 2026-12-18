@@ -212,9 +212,20 @@ A full example: [Several templates](several-templates.md).
   git ls-files -s template/scripts/start.sh   # 100755 …
   ```
 
-  A local folder template read on Windows gives no executable file: test
-  the bit from Git (`git+<path>`). A project generated on Windows does not
-  keep the bit in its own commits yet (#162).
+  A local folder template read on Windows gives no executable file, and
+  `tpl3k render` takes only a folder: test the bit in a project that reads
+  the template from Git, at your branch (else the last tag, without your
+  commit):
+
+  ```toml
+  # .tpl3k/project.toml of a test project
+  [[layers]]
+  src = "git+../my-template"
+  branch = "main"
+  ```
+
+  A project generated on Windows does not keep the bit in its own commits
+  yet ([#162](https://github.com/pa-decarvalho/tpl3k/issues/162)).
 
 ### One file or folder per item
 
