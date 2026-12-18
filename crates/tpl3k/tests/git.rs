@@ -594,7 +594,12 @@ fn a_source_is_never_an_option_of_git() {
             .arg("sync")
             .assert()
             .code(1);
-        String::from_utf8(out.get_output().stderr.clone()).unwrap()
+        // miette wraps the lines: one space between the words.
+        let err = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        err.replace('│', " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
     };
     manifest(&project, &src, "1");
     let err = sync();
