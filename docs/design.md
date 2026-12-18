@@ -272,10 +272,12 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 `tpl3k sync` brings the project in line with `.tpl3k/project.toml`. `tpl3k-core` plans
 (pure), the CLI shows the plan (`--dry-run`) or applies it.
 
-- `init` and `add` take `--data <key>=<value>` (repeatable) and
-  `--data-file <toml>` (#167), as Copier's `--data` and `--data-file`: the new
+- `init` and `add` take `--answer <key>=<value>` (`-a`, repeatable) and
+  `--answers-file <toml>` (#167), Copier's `--data` and `--data-file` named
+  after what they hold, the answers (`--var` would mean `[variables]`,
+  `--set` the command `set`): the new
   layer's answers, written in the manifest before the first sync, typed as
-  `tpl3k set` types them; `--data` wins over the file. No `--no-input` there:
+  `tpl3k set` types them; `--answer` wins over the file. No `--no-input` there:
   without a terminal nothing is asked already. No `--defaults`: a question
   with a default is never asked. An answer no question takes is kept, as
   with `set`.

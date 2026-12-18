@@ -100,7 +100,7 @@ fn refused_answers_write_nothing() {
 }
 
 #[test]
-fn data_answers_init_and_add_without_a_prompt() {
+fn answers_on_the_command_line_for_init_and_add() {
     let dir = tempfile::tempdir().unwrap();
     let template = |name: &str| {
         let t = dir.path().join(name);
@@ -134,28 +134,28 @@ fn data_answers_init_and_add_without_a_prompt() {
         &[
             "init",
             "a",
-            "-d",
+            "-a",
             "who=me",
-            "--data",
+            "--answer",
             "port=8080",
-            "-d",
+            "-a",
             "ci=true",
         ],
         0,
     );
     assert_eq!(read("a.txt"), "me 8080 True\n");
 
-    // From a file, --data winning over it.
+    // From a file, --answer winning over it.
     let file = dir.path().join("answers.toml");
     std::fs::write(&file, "who = 3.10\nport = 1\n").unwrap();
     let file = file.to_string_lossy();
-    run(&["add", "b", "--data-file", &file, "-d", "port=2"], 0);
-    // A float is its text, as with --data: a choice "3.10" stays "3.10".
+    run(&["add", "b", "--answers-file", &file, "-a", "port=2"], 0);
+    // A float is its text, as with --answer: a choice "3.10" stays "3.10".
     assert_eq!(read("b.txt"), "3.10 2 False\n");
 
     // --no-sync: the answers in place of their commented questions.
     run(
-        &["add", "c", "--no-sync", "-d", "who = you", "-d", "port=3"],
+        &["add", "c", "--no-sync", "-a", "who = you", "-a", "port=3"],
         0,
     );
     let manifest = read(".tpl3k/project.toml");
@@ -163,8 +163,8 @@ fn data_answers_init_and_add_without_a_prompt() {
     assert!(!manifest.contains("# who ="), "{manifest}");
 
     // Not <key>=<value>, or nothing to answer.
-    let err = run(&["add", "c", "--name", "d", "-d", "who"], 1);
+    let err = run(&["add", "c", "--name", "d", "-a", "who"], 1);
     assert!(err.contains("expected <key>=<value>"), "{err}");
-    let err = run(&["init", "-d", "who=x"], 1);
+    let err = run(&["init", "-a", "who=x"], 1);
     assert!(err.contains("give its source"), "{err}");
 }

@@ -56,7 +56,7 @@ enum Command {
         #[arg(long)]
         no_sync: bool,
         #[command(flatten)]
-        data: Data,
+        answers: AnswerArgs,
     },
     /// Add a layer, ask its missing answers, then sync
     Add {
@@ -71,7 +71,7 @@ enum Command {
         #[arg(long)]
         no_sync: bool,
         #[command(flatten)]
-        data: Data,
+        answers: AnswerArgs,
     },
     /// Remove a layer, then sync: its unchanged files are deleted, the changed ones kept
     Remove { name: String },
@@ -117,19 +117,19 @@ enum Command {
 
 /// The new layer's answers, written in the manifest before the first sync.
 #[derive(Args)]
-struct Data {
+struct AnswerArgs {
     /// An answer, <key>=<value> (repeatable); the value as in `tpl3k set`
-    #[arg(long, short = 'd', value_name = "KEY=VALUE")]
-    data: Vec<String>,
-    /// Answers from a TOML file, `key = value`; --data wins over it
+    #[arg(long, short = 'a', value_name = "KEY=VALUE")]
+    answer: Vec<String>,
+    /// Answers from a TOML file, `key = value`; --answer wins over it
     #[arg(long, value_name = "FILE")]
-    data_file: Option<PathBuf>,
+    answers_file: Option<PathBuf>,
 }
 
-impl Data {
-    /// The answers, the file's first, then each --data.
+impl AnswerArgs {
+    /// The answers, the file's first, then each --answer.
     fn answers(&self) -> Result<toml::Table> {
-        let mut answers = match &self.data_file {
+        let mut answers = match &self.answers_file {
             Some(path) => {
                 let text = std::fs::read_to_string(path)
                     .into_diagnostic()
@@ -139,19 +139,19 @@ impl Data {
             }
             None => toml::Table::new(),
         };
-        for data in &self.data {
-            let (key, value) = data
+        for answer in &self.answer {
+            let (key, value) = answer
                 .split_once('=')
                 .map(|(key, value)| (key.trim(), value.trim()))
                 .filter(|(key, _)| !key.is_empty())
-                .ok_or_else(|| miette!("--data {data:?}: expected <key>=<value>"))?;
+                .ok_or_else(|| miette!("--answer {answer:?}: expected <key>=<value>"))?;
             answers.insert(key.to_owned(), parse_value(value));
         }
         Ok(answers)
     }
 }
 
-/// A `--data-file`'s answers, typed as `--data`'s: a float or a date is its text as written
+/// An `--answers-file`'s answers, typed as `--answer`'s: a float or a date is its text as written
 /// (`3.10` stays "3.10", a choice's text).
 fn file_answers(text: &str) -> Result<toml::Table> {
     let mut answers: toml::Table = toml::from_str(text).into_diagnostic()?;
@@ -193,13 +193,17 @@ fn run(cli: Cli) -> Result<u8> {
         cli.project.join(sync::MANIFEST)
     };
     match cli.command {
-        Command::Init { src, no_sync, data } => {
-            if src.is_none() && (!data.data.is_empty() || data.data_file.is_some()) {
+        Command::Init {
+            src,
+            no_sync,
+            answers,
+        } => {
+            if src.is_none() && (!answers.answer.is_empty() || answers.answers_file.is_some()) {
                 return Err(miette!(
-                    "--data and --data-file answer a template: give its source"
+                    "--answer and --answers-file answer a template: give its source"
                 ));
             }
-            let answers = data.answers()?;
+            let answers = answers.answers()?;
             // The folder exists before the source is stored relative to it.
             std::fs::create_dir_all(&cli.project).into_diagnostic()?;
             let src = src.map(|s| relative_to_root(&cli.project, s));
@@ -268,9 +272,9 @@ fn run(cli: Cli) -> Result<u8> {
             version,
             name,
             no_sync,
-            data,
+            answers,
         } => {
-            let answers = data.answers()?;
+            let answers = answers.answers()?;
             let src = relative_to_root(&cli.project, src);
             if no_sync {
                 let mut edited = read_manifest(manifest)?;
