@@ -748,7 +748,7 @@ mod tests {
             TemplateSpec::parse(&text)
                 .unwrap()
                 .questions
-                .remove("x")
+                .shift_remove("x")
                 .unwrap()
         };
         assert_eq!(
