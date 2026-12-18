@@ -229,7 +229,7 @@ default = ["a"]
         let r = resolve_answers(&spec, &table(""), &table(""), true, asked).unwrap();
         assert_eq!(seen, ["name", "version", "tags"]);
         assert_eq!(r["version"].as_str(), Some("3.11"));
-        // Not asked (no terminal, a table): the default.
+        // Esc, or no terminal: the default.
         assert_eq!(r["tags"], toml::Value::Array(vec!["a".into()]));
         // An answer given is not asked again.
         let r = resolve_answers(

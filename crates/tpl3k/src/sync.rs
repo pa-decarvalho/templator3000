@@ -177,16 +177,20 @@ pub fn prepare(
         } else {
             (None, None, template::read(&root.join(&layer.src))?)
         };
+        // `sync --layer`: the other layers stay as locked, their commands wait.
+        let synced = only.is_none_or(|n| n == layer.name());
         // A layer generated for the first time asks every question, as `init` and `add` do.
         let first = locked.is_none_or(|l| l.src != layer.src);
         let mut asked = Vec::new();
         let answers = loop {
+            let mut prompted = false;
             let ask = |name: &str, q: &Question| {
                 let value = if no_input {
                     None
                 } else {
                     template::ask(name, q)
                 };
+                prompted |= value.is_some();
                 // The default kept goes not to the manifest: the project follows the template's.
                 if let Some(v) = value.as_ref().filter(|v| q.default.as_ref() != Some(*v)) {
                     asked.push((name.to_owned(), v.clone()));
@@ -194,10 +198,14 @@ pub fn prepare(
                 value
             };
             let shared = &manifest.manifest().shared;
-            let answers = resolve::resolve_answers(&spec, &layer.answers, shared, first, ask)?;
+            let answers =
+                resolve::resolve_answers(&spec, &layer.answers, shared, first && synced, ask)?;
+            if template::INTERRUPTED.load(Ordering::Relaxed) {
+                bail!("interrupted");
+            }
             match render::check_answers(&spec, &answers, &exported) {
                 // What was typed is not lost with the command: asked again.
-                Err(e @ Error::RefusedAnswers { .. }) if !asked.is_empty() => {
+                Err(e @ Error::RefusedAnswers { .. }) if prompted => {
                     eprintln!("{:?}", miette::Report::from(e));
                     asked.clear();
                 }
@@ -208,8 +216,6 @@ pub fn prepare(
             }
         };
         let (tree, exports) = render::render(&spec, &files, &answers, &exported)?;
-        // `sync --layer`: the other layers stay as locked, their commands wait.
-        let synced = only.is_none_or(|n| n == layer.name());
         let command = |what: String, command: &String, env: Vec<(&'static str, String)>| Run {
             layer: layer.name().to_owned(),
             src: layer.src.clone(),
