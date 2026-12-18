@@ -235,9 +235,10 @@ impl ManifestFile {
             let choices: Vec<_> = q
                 .choices
                 .iter()
-                .map(|c| match q.labels.get(&super::template::choice_text(c)) {
-                    Some(label) => format!("{c}: {label:?}"),
-                    None => c.to_string(),
+                .enumerate()
+                .map(|(i, c)| match q.labels.get(i) {
+                    Some(Some(label)) => format!("{c}: {label:?}"),
+                    _ => c.to_string(),
                 })
                 .collect();
             let about = match (&q.help, choices.is_empty()) {
@@ -598,8 +599,7 @@ name = "t"
 [questions.ci]
 type = "choice"
 help = "CI platform"
-choices = ["github", "none"]
-labels = { github = "GitHub Actions" }
+choices = [{ value = "github", label = "GitHub Actions" }, "none"]
 [questions.owner]
 type = "string"
 default = "me"

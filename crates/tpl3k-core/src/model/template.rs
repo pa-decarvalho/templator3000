@@ -97,18 +97,47 @@ pub struct TemplateInfo {
     pub message_after_upgrade: Option<String>,
 }
 
-/// A choice as the prompt and `labels` name it: a text as is, another value as TOML.
-pub fn choice_text(choice: &toml::Value) -> String {
-    choice
-        .as_str()
-        .map_or_else(|| choice.to_string(), str::to_owned)
-}
-
 impl Question {
-    /// What the prompt shows for a choice: its label, else its text.
-    pub fn label(&self, choice: &toml::Value) -> String {
-        let text = choice_text(choice);
-        self.labels.get(&text).cloned().unwrap_or(text)
+    /// What the prompt shows for the choice at `index`: its label, else its value (a text as
+    /// is, another value as TOML).
+    pub fn label(&self, index: usize) -> String {
+        if let Some(Some(label)) = self.labels.get(index) {
+            return label.clone();
+        }
+        let choice = &self.choices[index];
+        choice
+            .as_str()
+            .map_or_else(|| choice.to_string(), str::to_owned)
+    }
+
+    /// `{ value = …, label = "…" }` in `choices`: the value stays there, the label goes to
+    /// `labels`.
+    fn split_labels(&mut self) -> Result<(), String> {
+        let mut labels = Vec::with_capacity(self.choices.len());
+        for choice in &mut self.choices {
+            let toml::Value::Table(table) = choice else {
+                labels.push(None);
+                continue;
+            };
+            let bad = || {
+                format!("a choice as a table is {{ value = ..., label = \"...\" }}, not {table}")
+            };
+            if table.keys().any(|k| k != "value" && k != "label") {
+                return Err(bad());
+            }
+            let (Some(value), Some(toml::Value::String(label))) =
+                (table.get("value"), table.get("label"))
+            else {
+                return Err(bad());
+            };
+            if value.is_table() {
+                return Err(bad());
+            }
+            labels.push(Some(label.clone()));
+            *choice = value.clone();
+        }
+        self.labels = labels;
+        Ok(())
     }
 }
 
@@ -125,10 +154,10 @@ pub struct Question {
     pub default: Option<toml::Value>,
     #[serde(default)]
     pub choices: Vec<toml::Value>,
-    /// What the prompt shows for a choice, by its text: `{ gitlab = "GitLab CI" }`. The
-    /// manifest keeps the value.
-    #[serde(default)]
-    pub labels: BTreeMap<String, String>,
+    /// What the prompt shows for each choice, from `{ value = …, label = "…" }` in `choices`;
+    /// the manifest keeps the value.
+    #[serde(skip)]
+    pub labels: Vec<Option<String>>,
     /// Regex a `string` answer must match.
     pub validate: Option<String>,
     /// Rendered with the answers before it: the question is asked only when it gives `true`.
@@ -360,29 +389,19 @@ impl TemplateSpec {
                 "`folder` {folder:?} is not a path inside the template, as \"template\""
             ))
         })?;
+        for (name, q) in &mut spec.questions {
+            q.split_labels().map_err(|e| question(name, &e))?;
+        }
         for (name, q) in &spec.questions {
             if matches!(q.kind, QuestionType::Choice | QuestionType::Multichoice)
                 && q.choices.is_empty()
             {
                 return Err(question(name, &"no choices"));
             }
-            if !q.labels.is_empty() && q.choices.is_empty() {
-                return Err(question(name, &"labels without choices"));
-            }
             // Two rows shown alike: which is which?
-            let shown: BTreeSet<String> = q.choices.iter().map(|c| q.label(c)).collect();
+            let shown: BTreeSet<String> = (0..q.choices.len()).map(|i| q.label(i)).collect();
             if shown.len() < q.choices.len() {
                 return Err(question(name, &"two choices are shown the same"));
-            }
-            if let Some(key) = q
-                .labels
-                .keys()
-                .find(|k| !q.choices.iter().any(|c| choice_text(c) == **k))
-            {
-                return Err(question(
-                    name,
-                    &format!("labels: {key:?} is not one of its choices"),
-                ));
             }
             if let Some(re) = &q.validate {
                 regex::Regex::new(re).map_err(|e| question(name, &e))?;
@@ -647,27 +666,43 @@ mod tests {
 
     #[test]
     fn labels_name_choices_in_the_prompt() {
-        let spec = |labels: &str| {
+        let spec = |choices: &str| {
             TemplateSpec::parse(&format!(
-                "[template]\nname = \"t\"\n[questions.ci]\ntype = \"choice\"\n\
-                 choices = [\"gitlab\", \"none\", 3]\nlabels = {labels}\n"
+                "[template]\nname = \"t\"\n[questions.ci]\ntype = \"choice\"\nchoices = {choices}\n"
             ))
         };
-        let ok = spec(r#"{ gitlab = "GitLab CI (recommended)", "3" = "three" }"#).unwrap();
+        let ok = spec(
+            r#"[{ value = "gitlab", label = "GitLab CI (recommended)" }, "none", { value = 3.10, label = "three" }, 4]"#,
+        )
+        .unwrap();
         let q = &ok.questions["ci"];
-        let shown: Vec<_> = q.choices.iter().map(|c| q.label(c)).collect();
-        assert_eq!(shown, ["GitLab CI (recommended)", "none", "three"]);
-        // A label for no choice: a typo, refused.
-        let err = spec(r#"{ gitlba = "GitLab" }"#).unwrap_err().to_string();
-        assert!(
-            err.contains("labels: \"gitlba\" is not one of its choices"),
-            "{err}"
+        // The values, as a plain list; the labels beside them.
+        assert_eq!(
+            q.choices,
+            [
+                toml::Value::from("gitlab"),
+                "none".into(),
+                3.1.into(),
+                4.into()
+            ]
         );
-        let err = spec(r#"{ gitlab = "none" }"#).unwrap_err().to_string();
+        let shown: Vec<_> = (0..q.choices.len()).map(|i| q.label(i)).collect();
+        assert_eq!(shown, ["GitLab CI (recommended)", "none", "three", "4"]);
+        for bad in [
+            r#"[{ value = "a" }]"#,
+            r#"[{ label = "A" }]"#,
+            r#"[{ value = "a", label = "A", other = 1 }]"#,
+            r#"[{ value = { x = 1 }, label = "A" }]"#,
+        ] {
+            let err = spec(bad).unwrap_err().to_string();
+            assert!(
+                err.contains("{ value = ..., label = \"...\" }"),
+                "{bad}: {err}"
+            );
+        }
+        let err = spec(r#"[{ value = "a", label = "b" }, "b"]"#)
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("two choices are shown the same"), "{err}");
-        let no_choices =
-            "[template]\nname = \"t\"\n[questions.x]\ntype = \"string\"\nlabels = { a = \"A\" }\n";
-        let err = TemplateSpec::parse(no_choices).unwrap_err().to_string();
-        assert!(err.contains("labels without choices"), "{err}");
     }
 }

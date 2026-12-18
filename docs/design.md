@@ -202,10 +202,13 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   a `table` answer is never asked. Every answer is checked against its type,
   its `choices` and its `validate`; so are the defaults, when the template
   loads.
-- A choice's `labels` (#169): a table by the choice's text, next to
-  `choices`, rather than `choices` of `{ label, value }` (Copier's mapping):
-  `choices` stays a list of values, as every check of an answer reads it, and
-  an old template is unchanged. A label for no choice is an error.
+- A choice's label (#169): `{ value = ..., label = "..." }` in `choices`,
+  next to plain values, as Copier's mapping of labels to values. Each label
+  is beside its value: no key to copy, so no typo, and a number keeps its
+  value (a table keyed by the choice's text, tried first, needed `"3"` for
+  `3` and turned `3.10` into `3.1`). Read once, the template keeps `choices`
+  a list of values, as every check of an answer reads it, and the labels
+  beside it. Two choices shown the same are an error.
 - A large template splits `template.toml` into `.tpl3k/template.d/*.toml`
   (#129): the same tables but `[template]`, so that all that is about a tool
   is in one file. Read after `template.toml` in alphabetical order, the same

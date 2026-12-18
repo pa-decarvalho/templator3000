@@ -109,21 +109,23 @@ The defaults are checked as the answers are, when the template loads.
 
 ### Labels of the choices
 
-`labels` shows a choice under another name in the prompt; the manifest
-keeps the value:
+A choice written `{ value = ..., label = "..." }` is shown by its label in
+the prompt; the manifest keeps the value:
 
 ```toml
 [questions.ci]
 type = "choice"
-choices = ["gitlab", "github", "none"]
-labels = { gitlab = "GitLab CI (recommended)", github = "GitHub Actions" }
+choices = [
+  { value = "gitlab", label = "GitLab CI (recommended)" },
+  { value = "github", label = "GitHub Actions" },
+  "none",
+]
 ```
 
-A choice without a label shows its value. A label is keyed by the choice's
-text: `"3"` for the choice `3`; write a version as a text (`"3.10"`), as a
-number `3.10` is `3.1`. A label for no choice is an error, as a typo, and so
-are two choices shown the same. `init --no-sync` shows them next to the values. A `tpl3k` older than
-0.14 refuses `labels`: set `min_tool_version`.
+A choice without a label shows its value. Two choices shown the same are an
+error. `init --no-sync` shows the labels next to the values. A `tpl3k`
+older than 0.14 refuses a choice written as a table: set
+`min_tool_version`.
 
 ### A question only on a condition
 

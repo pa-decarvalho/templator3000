@@ -200,7 +200,7 @@ pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
         return None;
     }
     let help = q.help.as_deref().unwrap_or("");
-    let labels: Vec<String> = q.choices.iter().map(|c| q.label(c)).collect();
+    let labels: Vec<String> = (0..q.choices.len()).map(|i| q.label(i)).collect();
     let value = match q.kind {
         QuestionType::String => Text::new(name)
             .with_help_message(help)
