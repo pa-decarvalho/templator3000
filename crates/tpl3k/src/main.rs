@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{ColorChoice, CommandFactory, Parser, Subcommand, ValueEnum};
+use clap::{Args, ColorChoice, CommandFactory, Parser, Subcommand, ValueEnum};
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
 use tpl3k_core::model::{Layer, ManifestFile};
 use tpl3k_core::{render, resolve};
@@ -55,6 +55,8 @@ enum Command {
         /// Only write the manifest, with the template's questions to answer there
         #[arg(long)]
         no_sync: bool,
+        #[command(flatten)]
+        answers: AnswerArgs,
     },
     /// Add a layer, ask its missing answers, then sync
     Add {
@@ -68,6 +70,8 @@ enum Command {
         /// Only edit the manifest, with the template's questions to answer there
         #[arg(long)]
         no_sync: bool,
+        #[command(flatten)]
+        answers: AnswerArgs,
     },
     /// Remove a layer, then sync: its unchanged files are deleted, the changed ones kept
     Remove { name: String },
@@ -111,6 +115,65 @@ enum Command {
     Completions { shell: clap_complete::Shell },
 }
 
+/// The new layer's answers, written in the manifest before the first sync.
+#[derive(Args)]
+struct AnswerArgs {
+    /// An answer, <key>=<value> (repeatable); the value as in `tpl3k set`
+    #[arg(long, short = 'a', value_name = "KEY=VALUE")]
+    answer: Vec<String>,
+    /// Answers from a TOML file, `key = value`; --answer wins over it
+    #[arg(long, value_name = "FILE")]
+    answers_file: Option<PathBuf>,
+}
+
+impl AnswerArgs {
+    /// The answers, the file's first, then each --answer.
+    fn answers(&self) -> Result<toml::Table> {
+        let mut answers = match &self.answers_file {
+            Some(path) => {
+                let text = std::fs::read_to_string(path)
+                    .into_diagnostic()
+                    .wrap_err_with(|| format!("cannot read {}", path.display()))?;
+                file_answers(&text)
+                    .wrap_err_with(|| format!("{}: not a TOML table", path.display()))?
+            }
+            None => toml::Table::new(),
+        };
+        for answer in &self.answer {
+            let (key, value) = answer
+                .split_once('=')
+                .map(|(key, value)| (key.trim(), value.trim()))
+                .filter(|(key, _)| !key.is_empty())
+                .ok_or_else(|| miette!("--answer {answer:?}: expected <key>=<value>"))?;
+            answers.insert(key.to_owned(), parse_value(value));
+        }
+        Ok(answers)
+    }
+}
+
+/// An `--answers-file`'s answers, typed as `--answer`'s: a float or a date is its text as written
+/// (`3.10` stays "3.10", a choice's text).
+fn file_answers(text: &str) -> Result<toml::Table> {
+    let mut answers: toml::Table = toml::from_str(text).into_diagnostic()?;
+    let doc: toml_edit::DocumentMut = text.parse().into_diagnostic()?;
+    for (key, value) in &mut answers {
+        if let toml::Value::Float(_) | toml::Value::Datetime(_) = value
+            && let Some(written) = doc.get(key).and_then(toml_edit::Item::as_value)
+        {
+            *value = written.to_string().trim().into();
+        }
+    }
+    Ok(answers)
+}
+
+/// Writes `answers` as the last layer's.
+fn set_answers(manifest: &mut ManifestFile, answers: &toml::Table) {
+    let index = manifest.manifest().layers.len() - 1;
+    for (key, value) in answers {
+        manifest.set_answer(index, key, value);
+    }
+}
+
 /// Exit codes: 0 success, 1 error, 2 conflicts to fix, 3 drift found by `check`.
 fn main() -> Result<ExitCode> {
     run(Cli::parse()).map(ExitCode::from)
@@ -130,7 +193,17 @@ fn run(cli: Cli) -> Result<u8> {
         cli.project.join(sync::MANIFEST)
     };
     match cli.command {
-        Command::Init { src, no_sync } => {
+        Command::Init {
+            src,
+            no_sync,
+            answers,
+        } => {
+            if src.is_none() && (!answers.answer.is_empty() || answers.answers_file.is_some()) {
+                return Err(miette!(
+                    "--answer and --answers-file answer a template: give its source"
+                ));
+            }
+            let answers = answers.answers()?;
             // The folder exists before the source is stored relative to it.
             std::fs::create_dir_all(&cli.project).into_diagnostic()?;
             let src = src.map(|s| relative_to_root(&cli.project, s));
@@ -141,6 +214,9 @@ fn run(cli: Cli) -> Result<u8> {
             } else {
                 ""
             };
+            if src.is_some() {
+                set_answers(&mut new, &answers);
+            }
             init(manifest, &new)?;
             print!("{next}");
             if no_sync || src.is_none() {
@@ -196,12 +272,15 @@ fn run(cli: Cli) -> Result<u8> {
             version,
             name,
             no_sync,
+            answers,
         } => {
+            let answers = answers.answers()?;
             let src = relative_to_root(&cli.project, src);
             if no_sync {
                 let mut edited = read_manifest(manifest)?;
                 edited.add_layer(&src, name.as_deref(), version.as_deref())?;
                 let next = add_questions(&mut edited, &cli.project, git)?;
+                set_answers(&mut edited, &answers);
                 sync::write_atomic(manifest, edited.to_string().as_bytes(), false)?;
                 print!("Edited {}\n{next}", manifest.display());
                 return Ok(0);
@@ -209,6 +288,7 @@ fn run(cli: Cli) -> Result<u8> {
             let mut added = String::new();
             let written = edit_then_sync(manifest, git, |m| {
                 m.add_layer(&src, name.as_deref(), version.as_deref())?;
+                set_answers(m, &answers);
                 added = m.manifest().layers.last().expect("added").name().to_owned();
                 Ok(())
             })?;

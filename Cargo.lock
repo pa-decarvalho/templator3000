@@ -1367,6 +1367,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
+ "toml_edit",
  "tpl3k-core",
 ]
 
