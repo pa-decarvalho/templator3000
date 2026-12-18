@@ -5,7 +5,7 @@ use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 
-use inquire::{Confirm, CustomType, MultiSelect, Select, Text};
+use inquire::{Confirm, CustomType, Editor, MultiSelect, Select, Text};
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
 use tpl3k_core::model::{self, FileEntry, Question, QuestionType, TemplateSpec, Tree};
 
@@ -202,8 +202,24 @@ pub fn ask(name: &str, q: &Question) -> Option<toml::Value> {
     let help = q.help.as_deref().unwrap_or("");
     let labels: Vec<String> = (0..q.choices.len()).map(|i| q.label(i)).collect();
     let value = match q.kind {
+        QuestionType::String if q.multiline => {
+            let text = match Editor::new(name).with_help_message(help).prompt() {
+                Ok(text) => text,
+                // Not a cancel: the editor could not run. Say why, as the answer is missing.
+                Err(e) => {
+                    use inquire::InquireError::{OperationCanceled, OperationInterrupted};
+                    if !matches!(e, OperationCanceled | OperationInterrupted) {
+                        eprintln!("{name}: the editor failed ({e}): set $VISUAL or $EDITOR");
+                    }
+                    return None;
+                }
+            };
+            // The newline an editor ends a file with is not part of the answer.
+            text.trim_end_matches(['\n', '\r']).into()
+        }
         QuestionType::String => Text::new(name)
             .with_help_message(help)
+            .with_placeholder(q.placeholder.as_deref().unwrap_or(""))
             .prompt()
             .ok()?
             .into(),

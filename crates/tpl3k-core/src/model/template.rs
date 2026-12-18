@@ -160,6 +160,11 @@ pub struct Question {
     pub labels: Vec<Option<String>>,
     /// Regex a `string` answer must match.
     pub validate: Option<String>,
+    /// A `string`'s example, grey in the empty field: not a default.
+    pub placeholder: Option<String>,
+    /// A `string` written in the user's editor (`$VISUAL`, `$EDITOR`), over several lines.
+    #[serde(default)]
+    pub multiline: bool,
     /// Rendered with the answers before it: the question is asked only when it gives `true`.
     pub when: Option<String>,
 }
@@ -397,6 +402,16 @@ impl TemplateSpec {
                 && q.choices.is_empty()
             {
                 return Err(question(name, &"no choices"));
+            }
+            if q.kind != QuestionType::String && (q.placeholder.is_some() || q.multiline) {
+                return Err(question(
+                    name,
+                    &"placeholder and multiline are for a string",
+                ));
+            }
+            // The editor shows no placeholder: it would be lost without a word.
+            if q.placeholder.is_some() && q.multiline {
+                return Err(question(name, &"placeholder or multiline, not both"));
             }
             // Two rows shown alike: which is which? Without labels, as before: [1, "1"] is
             // picked by index.
@@ -710,5 +725,36 @@ mod tests {
         assert!(err.contains("two choices are shown the same"), "{err}");
         // Without labels, as before: two alike are picked by index.
         spec(r#"[1, "1"]"#).unwrap();
+    }
+
+    #[test]
+    fn placeholder_and_multiline_only_on_a_string() {
+        let spec = |kind: &str| {
+            TemplateSpec::parse(&format!(
+                "[template]\nname = \"t\"\n[questions.x]\ntype = \"{kind}\"\n\
+                 placeholder = \"e.g. me\"\nmultiline = true\n"
+            ))
+        };
+        let err = spec("int").unwrap_err().to_string();
+        assert!(
+            err.contains("placeholder and multiline are for a string"),
+            "{err}"
+        );
+        let err = spec("string").unwrap_err().to_string();
+        assert!(err.contains("placeholder or multiline, not both"), "{err}");
+        let one = |option: &str| {
+            let text =
+                format!("[template]\nname = \"t\"\n[questions.x]\ntype = \"string\"\n{option}\n");
+            TemplateSpec::parse(&text)
+                .unwrap()
+                .questions
+                .shift_remove("x")
+                .unwrap()
+        };
+        assert_eq!(
+            one("placeholder = \"e.g. me\"").placeholder.as_deref(),
+            Some("e.g. me")
+        );
+        assert!(one("multiline = true").multiline);
     }
 }
