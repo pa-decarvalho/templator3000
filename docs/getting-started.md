@@ -70,8 +70,23 @@ $ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example \
 ```
 
 A value is read as in `tpl3k set`: `8080` an integer, `true` a boolean,
-`["a", "b"]` a list, anything else a text. A file holds `key = value`
-lines; an `--answer` wins over the file. The answers go into the manifest, as
+`["a", "b"]` a list, anything else a text.
+
+A file holds the same answers, in TOML:
+
+```toml
+# answers.toml
+project_name = "my-app"
+python_version = "3.13"  # 3.13 without quotes works too: kept as written
+use_click = true
+```
+
+```console
+$ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example \
+    --project my-app --answers-file answers.toml -a use_click=false
+```
+
+An `--answer` wins over the file: here `use_click` is `false`. The answers go into the manifest, as
 if written there. Without a terminal tpl3k asks nothing: a question left
 without an answer or a default is an error.
 
