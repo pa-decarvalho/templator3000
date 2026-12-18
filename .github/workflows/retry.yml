@@ -1,7 +1,9 @@
 ---
-# Reruns the failed or cancelled jobs of a tag's publication, twice at most: GitHub sometimes
-# gives no macOS runner in time, and the release would stay unpublished (#157). The publish tasks
-# skip what a registry already has. No checkout, no code of the run: only GitHub's rerun.
+# A tag's publication whose build got no macOS runner in time (#157): its cancelled jobs are run
+# again, twice at most, in this one job (a rerun the workflow token asks for may start no
+# workflow). Only that case: a run cancelled by hand ends `cancelled`, not `failure`, and a build
+# that failed is not rerun. The publish tasks skip what a registry already has. No checkout, no
+# code of the run: only GitHub's rerun.
 name: Retry
 
 on:
@@ -13,18 +15,25 @@ permissions: {}
 
 jobs:
   retry:
-    # A tag (Publish runs on push for tags only); not a pull request, whose rerun would cancel
-    # its newer run (concurrency).
+    # Not a pull request, whose rerun would cancel its newer run (concurrency): rerun by hand.
     if: >-
-      github.event.workflow_run.event == 'push'
-      && contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
-      && github.event.workflow_run.run_attempt < 3
+      github.event.workflow_run.event != 'pull_request'
+      && github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 150 # two attempts of the whole publication
     permissions:
       actions: write # gh run rerun
     steps:
-      - run: gh run rerun "$RUN" --failed --repo "$REPO"
+      - run: |
+          for _ in 1 2; do
+            cancelled=$(gh run view "$RUN" --repo "$REPO" --json jobs --jq \
+              '[.jobs[] | select((.name | startswith("build cargo")) and .conclusion == "cancelled")] | length')
+            [ "$cancelled" -gt 0 ] || exit 0
+            gh run rerun "$RUN" --failed --repo "$REPO"
+            sleep 30
+            gh run watch "$RUN" --repo "$REPO" --exit-status --interval 60 > /dev/null && exit 0
+          done
+          exit 1
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}

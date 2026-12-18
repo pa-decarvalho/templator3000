@@ -492,10 +492,13 @@ The work is in #11.
   The Mac binaries and wheels are built on `macos-latest`, both targets
   from its arm64, as ripgrep and uv do (#157). GitHub sometimes gives no
   macOS runner in time (0.11.1 took three attempts): `retry.yml` reruns a
-  tag's failed or cancelled jobs, twice at most, and the publish tasks skip
-  what a registry already has. Rejected: building them on Linux with zig
-  (cargo-zigbuild, `maturin --zig`, tested in #157), two more tools and a
-  binary never started on a Mac before it is published.
+  tag's publication whose build was cancelled, twice at most, in one job (a
+  rerun asked with the workflow token may start no workflow); the publish
+  tasks skip what a registry already has. Not a run cancelled by hand (it
+  ends `cancelled`, not `failure`), nor a build that failed. The x86_64
+  binary is started under Rosetta. Rejected: building them on Linux with
+  zig (cargo-zigbuild, `maturin --zig`, tested in #157), two more tools and
+  a binary never started on a Mac before it is published.
 - Pull requests only lint and test, on Linux and Windows. Not on macOS
   (#133, #157): GitHub often has no macOS runner, the maintainer runs
   `mise run test` on a Mac before every pull request, no test has failed
@@ -510,7 +513,7 @@ The work is in #11.
   `build`, a required check that runs on every pull request, is red when a
   build failed, green when they passed, or did not run on an ordinary pull
   request: auto-merge waits for them. The site is no longer checked on
-  ordinary pull requests. A job that got no runner is run again. Releasaurus
+  ordinary pull requests. A release pull request's build that got no runner is run again by hand. Releasaurus
   updates the release pull request after every merge, also for the commits
   it leaves out of the changelog. Rejected: building on every pull request.
   Their tests compile the same code, but not the musl and
