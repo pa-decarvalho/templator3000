@@ -8,3 +8,7 @@ edition = "2024"
 license = "MIT"
 repository = "https://github.com/pa-decarvalho/tpl3k"
 readme = "README.md"
+
+[workspace.lints.rust]
+# No unsafe code: a template is untrusted input, and nothing here needs it.
+unsafe_code = "forbid"
