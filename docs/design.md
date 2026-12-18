@@ -338,7 +338,9 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
 
 - `src = "git+<url>"` (any URL or path `git` takes; `https://…` and
   `ssh://…` work without the prefix). The `git` command does the work: its
-  SSH keys and credential helpers apply.
+  SSH keys and credential helpers apply. The URL comes after `--`: a
+  manifest's `git+--upload-pack=<command>` would otherwise run the command
+  on `sync`, without trust.
 - What the layer asks for: `version` (a tag, `v` prefix optional either
   way, else a semver range against the `[v]X.Y.Z` tags; a bare `X.Y.Z` is
   that version only, not `^X.Y.Z`), `branch` or `rev`, one of the three. No

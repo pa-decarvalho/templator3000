@@ -571,3 +571,16 @@ fn migrations_run_between_releases() {
     let (out, _) = tpl3k_in(&project, &config, &["sync"], 0);
     assert_eq!(out, "Up to date.\n");
 }
+
+/// A source that looks like an option of `git fetch` runs nothing, trusted or not.
+#[cfg(unix)]
+#[test]
+fn a_source_is_never_an_option_of_git() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    let pwned = dir.path().join("pwned");
+    let src = format!("--upload-pack=touch {};false", pwned.display());
+    manifest(&project, &src, "1");
+    tpl3k(&project, &["sync"], 1);
+    assert!(!pwned.exists());
+}

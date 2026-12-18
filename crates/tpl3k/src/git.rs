@@ -80,6 +80,8 @@ impl Repo {
             "--quiet",
             "--prune",
             "--no-tags",
+            // A source is never an option: `--upload-pack=<command>` would run it.
+            "--",
             self.url.as_str(),
         ];
         args.extend(refs);
