@@ -1,3 +1,9 @@
+# [0.15.0](https://github.com/pa-decarvalho/tpl3k/compare/0.14.0...0.15.0) - 2026-12-18
+
+### 🚀 Features
+
+- ask every question when a layer is first generated, its default filled in (#196) [_(3114d5d9)_](https://github.com/pa-decarvalho/tpl3k/commit/3114d5d9767757c805ba6310b5c59db6d119f6ee)
+
 # [0.14.0](https://github.com/pa-decarvalho/tpl3k/compare/0.13.0...0.14.0) - 2026-12-18
 
 ### 🚀 Features
