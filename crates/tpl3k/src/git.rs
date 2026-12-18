@@ -91,7 +91,10 @@ impl Repo {
 
     pub fn has(&self, commit: &str) -> bool {
         let rev = format!("{commit}^{{commit}}");
-        self.dir.exists() && self.git(&["cat-file", "-e", &rev]).is_ok()
+        self.dir.exists()
+            && self
+                .git(&["cat-file", "-e", "--end-of-options", &rev])
+                .is_ok()
     }
 
     /// The tag (or branch, or rev) and commit the layer asks for, from what was fetched.
@@ -123,6 +126,7 @@ impl Repo {
                 "rev-parse",
                 "--verify",
                 "--quiet",
+                "--end-of-options",
                 &format!("{rev}^{{commit}}"),
             ])
             .wrap_err_with(|| format!("{}: {rev} not found", self.shown))?;
@@ -131,7 +135,14 @@ impl Repo {
 
     /// The template's manifest and its `folder` at `commit`; the executable bit is Git's mode `100755`.
     pub fn read(&self, commit: &str) -> Result<(TemplateSpec, Tree)> {
-        let listing = self.git(&["ls-tree", "-r", "-z", "--full-tree", commit])?;
+        let listing = self.git(&[
+            "ls-tree",
+            "-r",
+            "-z",
+            "--full-tree",
+            "--end-of-options",
+            commit,
+        ])?;
         let mut specs = Vec::new();
         let mut includes = Vec::new();
         let mut listed = Vec::new();
@@ -248,7 +259,8 @@ impl Repo {
 
     fn git_with(&self, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
         let dir = self.dir.to_string_lossy();
-        let mut all = vec!["--git-dir", &dir];
+        // `ext::<command>` is a transport that runs the command: never, whatever the config says.
+        let mut all = vec!["-c", "protocol.ext.allow=never", "--git-dir", &dir];
         all.extend(args);
         self.run(&all, input)
     }

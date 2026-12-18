@@ -572,7 +572,7 @@ fn migrations_run_between_releases() {
     assert_eq!(out, "Up to date.\n");
 }
 
-/// A source that looks like an option of `git fetch` runs nothing, trusted or not.
+/// A source that looks like an option of `git fetch`, or the `ext::` transport, runs nothing.
 #[cfg(unix)]
 #[test]
 fn a_source_is_never_an_option_of_git() {
@@ -580,7 +580,25 @@ fn a_source_is_never_an_option_of_git() {
     let project = dir.path().join("project");
     let pwned = dir.path().join("pwned");
     let src = format!("--upload-pack=touch {};false", pwned.display());
+    // A user config that allows every transport: tpl3k still refuses `ext::`.
+    let config = dir.path().join("gitconfig");
+    fs::write(&config, "[protocol]\n\tallow = always\n").unwrap();
+    let sync = || {
+        let out = Command::cargo_bin("tpl3k")
+            .unwrap()
+            .current_dir(&project)
+            .env("GIT_CONFIG_GLOBAL", &config)
+            .arg("sync")
+            .assert()
+            .code(1);
+        String::from_utf8(out.get_output().stderr.clone()).unwrap()
+    };
     manifest(&project, &src, "1");
-    tpl3k(&project, &["sync"], 1);
-    assert!(!pwned.exists());
+    let err = sync();
+    assert!(err.contains("strange pathname"), "{err}");
+    assert!(!pwned.exists(), "{err}");
+    let src = format!("ext::sh -c touch% {}", pwned.display());
+    manifest(&project, &src, "1");
+    let err = sync();
+    assert!(!pwned.exists(), "{err}");
 }
