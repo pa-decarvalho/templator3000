@@ -135,6 +135,16 @@ taken a week after its release. The `security` skill reviews tpl3k's own
 rules (trust, paths, sandbox, terminal, secrets); the `review` skill runs it
 when a pull request touches them.
 
+Linters (#183), each a task of `mise run lint`: jactionlint (the
+workflows' syntax and the shell of their `run:`; actionlint's maintained
+fork, actionlint being deprecated in mise's registry; profile `correctness`,
+zizmor does security), shellcheck (the tasks' scripts), gitleaks (secrets
+in the whole history). `unsafe_code = "forbid"` for the workspace. A
+workflow, `title.yml`, checks the PR title, the squashed commit: a
+Conventional Commit, without `!` or `BREAKING CHANGE` before 1.0.0, in a
+few lines of shell rather than a third-party action. Left for when needed:
+cargo-shear, taplo, rumdl, lychee; trivy with a Docker image (#31).
+
 ## Templates
 
 A template is a folder (a Git repository from #9 on): `.tpl3k/template.toml` and a
