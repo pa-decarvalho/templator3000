@@ -7,8 +7,12 @@ rustup target add "$target"
 cargo build --release --locked --target "$target"
 bin=target/$target/release/tpl3k
 [ -f "$bin.exe" ] && bin=$bin.exe
-# A binary for another platform cannot run here.
-[ "$target" = "$host" ] && "$bin" --version
+# A binary for another platform cannot run here; an x86_64 Mac one runs on an arm64 Mac (Rosetta).
+if [ "$target" = "$host" ]; then
+  "$bin" --version
+elif [ "$host/$target" = aarch64-apple-darwin/x86_64-apple-darwin ]; then
+  arch -x86_64 "$bin" --version
+fi
 mkdir -p dist
 if [[ $target == *windows* ]]; then
   archive=dist/tpl3k-$target.zip

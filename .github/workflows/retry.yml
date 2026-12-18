@@ -1,0 +1,40 @@
+---
+# A tag's publication whose build got no macOS runner in time (#157): its cancelled jobs are run
+# again, twice at most, in this one job (a rerun the workflow token asks for may start no
+# workflow). Only that case: a run cancelled by hand ends `cancelled`, not `failure`, and a build
+# that failed is not rerun. The publish tasks skip what a registry already has. No checkout, no
+# code of the run: only GitHub's rerun.
+name: Retry
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] nothing of the run is checked out or run
+    workflows: [Publish]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    # Not a pull request, whose rerun would cancel its newer run (concurrency): rerun by hand.
+    if: >-
+      github.event.workflow_run.event != 'pull_request'
+      && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150 # two attempts of the whole publication
+    permissions:
+      actions: write # gh run rerun
+    steps:
+      - run: |
+          for _ in 1 2; do
+            cancelled=$(gh run view "$RUN" --repo "$REPO" --json jobs --jq \
+              '[.jobs[] | select((.name | startswith("build cargo")) and .conclusion == "cancelled")] | length')
+            [ "$cancelled" -gt 0 ] || exit 0
+            gh run rerun "$RUN" --failed --repo "$REPO"
+            sleep 30
+            gh run watch "$RUN" --repo "$REPO" --exit-status --interval 60 > /dev/null && exit 0
+          done
+          exit 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
