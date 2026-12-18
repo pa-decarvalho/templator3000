@@ -176,7 +176,21 @@ A full example: [Several templates](several-templates.md).
   exceptions after. `when` and `for` need a source path, not a glob. A rule
   that can match no file is an error, as far as the names tell: what a
   `{{ }}` or an `{% else %}` gives is not known.
-- The executable bit is kept; symlinks are refused.
+- The executable bit is kept; symlinks are refused. From Git, it is the
+  file's mode in the commit (`100755`); from a local folder, the bit on
+  the disk.
+- On Windows, a file has no executable bit: record it in Git instead, and
+  the template gives it from there.
+
+  ```console
+  git add --chmod=+x template/scripts/start.sh
+  git commit -m "start.sh is executable"
+  git ls-files -s template/scripts/start.sh   # 100755 …
+  ```
+
+  A local folder template read on Windows gives no executable file: test
+  the bit from Git (`git+<path>`). A project generated on Windows does not
+  keep the bit in its own commits yet (#162).
 
 ### One file or folder per item
 
