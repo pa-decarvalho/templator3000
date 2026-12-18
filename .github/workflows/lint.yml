@@ -1,9 +1,12 @@
 ---
-# Runs on pull requests: mise run lint.
+# Runs on pull requests: mise run lint. Weekly too: a vulnerability published since the last pull
+# request (cargo-deny's advisories) fails it, and GitHub tells the owner.
 name: Lint
 
 on:
   pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
 
 permissions:
   contents: read

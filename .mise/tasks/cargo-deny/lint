@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Dependencies: known vulnerabilities (RustSec, CVEs), licenses, sources"
+set -euo pipefail
+cargo deny --config .config/deny.toml --locked --all-features check

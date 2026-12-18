@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="GitHub Actions workflows and Dependabot: injections, unpinned actions, permissions"
+set -euo pipefail
+zizmor --offline .github

@@ -1,0 +1,16 @@
+# cargo deny (mise run cargo-deny:lint): https://embarkstudios.github.io/cargo-deny/
+
+[advisories]
+# Every RustSec advisory is an error, unmaintained crates included; an exception names its reason.
+ignore = []
+
+[licenses]
+# The dependencies' licenses, all compatible with tpl3k's MIT.
+allow = ["MIT", "Apache-2.0", "Unicode-3.0", "ISC", "Zlib"]
+
+[bans]
+multiple-versions = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
