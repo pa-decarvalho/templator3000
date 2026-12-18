@@ -79,6 +79,11 @@ A file holds the same answers, in TOML:
 project_name = "my-app"
 python_version = "3.13"  # 3.13 without quotes works too: kept as written
 use_click = true
+keywords = ["cli", "templates"]
+
+# A table: a question that is never asked
+[urls]
+Homepage = "https://example.com"
 ```
 
 ```console
