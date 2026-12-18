@@ -202,6 +202,10 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   a `table` answer is never asked. Every answer is checked against its type,
   its `choices` and its `validate`; so are the defaults, when the template
   loads.
+- A choice's `labels` (#169): a table by the choice's text, next to
+  `choices`, rather than `choices` of `{ label, value }` (Copier's mapping):
+  `choices` stays a list of values, as every check of an answer reads it, and
+  an old template is unchanged. A label for no choice is an error.
 - A large template splits `template.toml` into `.tpl3k/template.d/*.toml`
   (#129): the same tables but `[template]`, so that all that is about a tool
   is in one file. Read after `template.toml` in alphabetical order, the same

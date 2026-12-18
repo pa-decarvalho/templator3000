@@ -97,6 +97,21 @@ pub struct TemplateInfo {
     pub message_after_upgrade: Option<String>,
 }
 
+/// A choice as the prompt and `labels` name it: a text as is, another value as TOML.
+pub fn choice_text(choice: &toml::Value) -> String {
+    choice
+        .as_str()
+        .map_or_else(|| choice.to_string(), str::to_owned)
+}
+
+impl Question {
+    /// What the prompt shows for a choice: its label, else its text.
+    pub fn label(&self, choice: &toml::Value) -> String {
+        let text = choice_text(choice);
+        self.labels.get(&text).cloned().unwrap_or(text)
+    }
+}
+
 fn default_folder() -> String {
     "template".to_owned()
 }
@@ -110,6 +125,10 @@ pub struct Question {
     pub default: Option<toml::Value>,
     #[serde(default)]
     pub choices: Vec<toml::Value>,
+    /// What the prompt shows for a choice, by its text: `{ gitlab = "GitLab CI" }`. The
+    /// manifest keeps the value.
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
     /// Regex a `string` answer must match.
     pub validate: Option<String>,
     /// Rendered with the answers before it: the question is asked only when it gives `true`.
@@ -346,6 +365,16 @@ impl TemplateSpec {
                 && q.choices.is_empty()
             {
                 return Err(question(name, &"no choices"));
+            }
+            if let Some(key) = q
+                .labels
+                .keys()
+                .find(|k| !q.choices.iter().any(|c| choice_text(c) == **k))
+            {
+                return Err(question(
+                    name,
+                    &format!("labels: {key:?} is not one of its choices"),
+                ));
             }
             if let Some(re) = &q.validate {
                 regex::Regex::new(re).map_err(|e| question(name, &e))?;
@@ -606,5 +635,25 @@ mod tests {
             let err = parse(&format!("folder = \"{bad}\"")).unwrap_err();
             assert!(matches!(err, Error::InvalidTemplate(_)), "{bad}: {err}");
         }
+    }
+
+    #[test]
+    fn labels_name_choices_in_the_prompt() {
+        let spec = |labels: &str| {
+            TemplateSpec::parse(&format!(
+                "[template]\nname = \"t\"\n[questions.ci]\ntype = \"choice\"\n\
+                 choices = [\"gitlab\", \"none\", 3]\nlabels = {labels}\n"
+            ))
+        };
+        let ok = spec(r#"{ gitlab = "GitLab CI (recommended)", "3" = "three" }"#).unwrap();
+        let q = &ok.questions["ci"];
+        let shown: Vec<_> = q.choices.iter().map(|c| q.label(c)).collect();
+        assert_eq!(shown, ["GitLab CI (recommended)", "none", "three"]);
+        // A label for no choice: a typo, refused.
+        let err = spec(r#"{ gitlba = "GitLab" }"#).unwrap_err().to_string();
+        assert!(
+            err.contains("labels: \"gitlba\" is not one of its choices"),
+            "{err}"
+        );
     }
 }

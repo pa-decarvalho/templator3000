@@ -232,7 +232,14 @@ impl ManifestFile {
              # others follow the template's default, shown as it is today.\n",
         );
         for (name, q) in &spec.questions {
-            let choices: Vec<_> = q.choices.iter().map(ToString::to_string).collect();
+            let choices: Vec<_> = q
+                .choices
+                .iter()
+                .map(|c| match q.labels.get(&super::template::choice_text(c)) {
+                    Some(label) => format!("{c}: {label}"),
+                    None => c.to_string(),
+                })
+                .collect();
             let about = match (&q.help, choices.is_empty()) {
                 (help, true) => help.clone().unwrap_or_default(),
                 (None, false) => choices.join(", "),
@@ -592,6 +599,7 @@ name = "t"
 type = "choice"
 help = "CI platform"
 choices = ["github", "none"]
+labels = { github = "GitHub Actions" }
 [questions.owner]
 type = "string"
 default = "me"
@@ -617,7 +625,7 @@ default = { x = 1 }
         assert!(text.starts_with(&before), "{text}");
         assert!(
             text.contains(
-                "\n# CI platform (\"github\", \"none\")\n# ci =  # required: choice\n\n\
+                "\n# CI platform (\"github\": GitHub Actions, \"none\")\n# ci =  # required: choice\n\n\
                  # Only when {{ ci == 'github' }}\n# owner = \"us\"  # from [shared]\n\n# One\n#\n# tw o\n"
             ),
             "{text}"
