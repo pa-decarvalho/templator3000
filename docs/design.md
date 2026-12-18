@@ -476,7 +476,7 @@ The project is templator3000; its command, and the crate that holds it, is
 
 ### Distribution (#2)
 
-From the first release: binaries for Linux, macOS (paused: #157) and Windows on the GitHub
+From the first release: binaries for Linux, macOS and Windows on the GitHub
 releases, installed with mise (`github:pa-decarvalho/tpl3k`), the
 `tpl3k` crate on crates.io (which also holds the name), and wheels on PyPI.
 The work is in #11.
@@ -489,13 +489,13 @@ The work is in #11.
 - The binaries (`tpl3k-<target>.tar.gz`, `.zip` on Windows, each with its
   `.sha256`) are made by `mise run build` and uploaded by `mise run publish`.
   Linux binaries are static (musl), whatever the distribution's glibc.
-  The Mac binaries and wheels are paused for now (#157): GitHub often has no
-  macOS runner, and a cancelled build stopped the whole publication (0.11.1
-  took three attempts). Their targets are commented out in `publish.yml`;
-  Macs use `cargo install tpl3k` or `mise use -g cargo:tpl3k`. They must be back before 1.0.0: with a
-  runner GitHub gives, or built on Linux with zig (cargo-zigbuild,
-  `maturin --zig`, tested in #157), which no longer starts the binary before
-  it is published.
+  The Mac binaries and wheels are built on `macos-latest`, both targets
+  from its arm64, as ripgrep and uv do (#157). GitHub sometimes gives no
+  macOS runner in time (0.11.1 took three attempts): `retry.yml` reruns a
+  tag's failed or cancelled jobs, twice at most, and the publish tasks skip
+  what a registry already has. Rejected: building them on Linux with zig
+  (cargo-zigbuild, `maturin --zig`, tested in #157), two more tools and a
+  binary never started on a Mac before it is published.
 - Pull requests only lint and test, on Linux and Windows. Not on macOS
   (#133, #157): GitHub often has no macOS runner, the maintainer runs
   `mise run test` on a Mac before every pull request, no test has failed
@@ -504,8 +504,7 @@ The work is in #11.
   `test`, the required check, waits for both. Rejected: Linux alone on
   ordinary pull requests, as a Windows bug would show only on the release
   one, among several merged changes.
-- The release pull request also builds for every platform (#131; not macOS
-  for now, #157), so a build
+- The release pull request also builds for every platform (#131), so a build
   that breaks is seen before the tag. It also builds the documentation site,
   like the binaries (`zensical:build`); the tag deploys that build (#150).
   `build`, a required check that runs on every pull request, is red when a

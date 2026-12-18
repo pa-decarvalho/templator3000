@@ -34,11 +34,10 @@ jobs:
           # musl: one static binary, whatever the distribution's glibc.
           - x86_64-unknown-linux-musl
           - aarch64-unknown-linux-musl
-          # Paused: GitHub often has no macOS runner, and a cancelled build stopped the whole
-          # publication. Back with a runner that comes, or built on Linux with zig (#157).
-          # runs-on's macos-latest and RUSTUP_INIT_SKIP_PATH_CHECK are kept for them.
-          # - aarch64-apple-darwin
-          # - x86_64-apple-darwin
+          # Both on an arm64 Mac, whose toolchain builds x86_64 too. A build cancelled for want
+          # of a runner is rerun by retry.yml (#157).
+          - aarch64-apple-darwin
+          - x86_64-apple-darwin
           - x86_64-pc-windows-msvc
     runs-on: >-
       ${{ contains(matrix.target, 'windows') && 'windows-latest'

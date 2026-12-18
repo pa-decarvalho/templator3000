@@ -1,0 +1,31 @@
+---
+# Reruns the failed or cancelled jobs of a tag's publication, twice at most: GitHub sometimes
+# gives no macOS runner in time, and the release would stay unpublished (#157). The publish tasks
+# skip what a registry already has. No checkout, no code of the run: only GitHub's rerun.
+name: Retry
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] nothing of the run is checked out or run
+    workflows: [Publish]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    # A tag (Publish runs on push for tags only); not a pull request, whose rerun would cancel
+    # its newer run (concurrency).
+    if: >-
+      github.event.workflow_run.event == 'push'
+      && contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
+      && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # gh run rerun
+    steps:
+      - run: gh run rerun "$RUN" --failed --repo "$REPO"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}

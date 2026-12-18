@@ -40,13 +40,7 @@ A template to look at or to start from: [tpl3k-template-example](https://github.
 | [mise](https://mise.jdx.dev) | `mise use -g github:pa-decarvalho/tpl3k` |
 | Cargo | `cargo install tpl3k` |
 | Python ([uv](https://docs.astral.sh/uv/), pipx, pip) | `uvx tpl3k`, or `pipx install tpl3k` |
-| A binary | download it from the [releases](https://github.com/pa-decarvalho/tpl3k/releases) (Linux, Windows) |
-
-On macOS, no binary or wheel after 0.11.1 for now: GitHub often has no Mac
-to build them on ([#157](https://github.com/pa-decarvalho/tpl3k/issues/157)).
-There, `github:pa-decarvalho/tpl3k` has no newer binary, and `uvx`, pipx and
-pip stay on 0.11.1: use `cargo install tpl3k`, or `mise use -g cargo:tpl3k`.
-They come back with a solution, before 1.0.0.
+| A binary | download it from the [releases](https://github.com/pa-decarvalho/tpl3k/releases) (Linux, macOS, Windows) |
 
 Tab can complete the commands: see [Shell completion](https://pa-decarvalho.github.io/tpl3k/commands/#shell-completion).
 
