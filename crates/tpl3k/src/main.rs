@@ -134,8 +134,7 @@ impl Data {
                 let text = std::fs::read_to_string(path)
                     .into_diagnostic()
                     .wrap_err_with(|| format!("cannot read {}", path.display()))?;
-                toml::from_str::<toml::Table>(&text)
-                    .into_diagnostic()
+                file_answers(&text)
                     .wrap_err_with(|| format!("{}: not a TOML table", path.display()))?
             }
             None => toml::Table::new(),
@@ -143,12 +142,28 @@ impl Data {
         for data in &self.data {
             let (key, value) = data
                 .split_once('=')
+                .map(|(key, value)| (key.trim(), value.trim()))
                 .filter(|(key, _)| !key.is_empty())
                 .ok_or_else(|| miette!("--data {data:?}: expected <key>=<value>"))?;
             answers.insert(key.to_owned(), parse_value(value));
         }
         Ok(answers)
     }
+}
+
+/// A `--data-file`'s answers, typed as `--data`'s: a float or a date is its text as written
+/// (`3.10` stays "3.10", a choice's text).
+fn file_answers(text: &str) -> Result<toml::Table> {
+    let mut answers: toml::Table = toml::from_str(text).into_diagnostic()?;
+    let doc: toml_edit::DocumentMut = text.parse().into_diagnostic()?;
+    for (key, value) in &mut answers {
+        if let toml::Value::Float(_) | toml::Value::Datetime(_) = value
+            && let Some(written) = doc.get(key).and_then(toml_edit::Item::as_value)
+        {
+            *value = written.to_string().trim().into();
+        }
+    }
+    Ok(answers)
 }
 
 /// Writes `answers` as the last layer's.
@@ -179,12 +194,12 @@ fn run(cli: Cli) -> Result<u8> {
     };
     match cli.command {
         Command::Init { src, no_sync, data } => {
-            let answers = data.answers()?;
-            if src.is_none() && !answers.is_empty() {
+            if src.is_none() && (!data.data.is_empty() || data.data_file.is_some()) {
                 return Err(miette!(
                     "--data and --data-file answer a template: give its source"
                 ));
             }
+            let answers = data.answers()?;
             // The folder exists before the source is stored relative to it.
             std::fs::create_dir_all(&cli.project).into_diagnostic()?;
             let src = src.map(|s| relative_to_root(&cli.project, s));

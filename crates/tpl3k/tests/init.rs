@@ -147,14 +147,15 @@ fn data_answers_init_and_add_without_a_prompt() {
 
     // From a file, --data winning over it.
     let file = dir.path().join("answers.toml");
-    std::fs::write(&file, "who = \"file\"\nport = 1\n").unwrap();
+    std::fs::write(&file, "who = 3.10\nport = 1\n").unwrap();
     let file = file.to_string_lossy();
     run(&["add", "b", "--data-file", &file, "-d", "port=2"], 0);
-    assert_eq!(read("b.txt"), "file 2 False\n");
+    // A float is its text, as with --data: a choice "3.10" stays "3.10".
+    assert_eq!(read("b.txt"), "3.10 2 False\n");
 
     // --no-sync: the answers in place of their commented questions.
     run(
-        &["add", "c", "--no-sync", "-d", "who=you", "-d", "port=3"],
+        &["add", "c", "--no-sync", "-d", "who = you", "-d", "port=3"],
         0,
     );
     let manifest = read(".tpl3k/project.toml");
