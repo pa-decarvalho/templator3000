@@ -206,6 +206,7 @@ fn run(cli: Cli) -> Result<u8> {
             let answers = answers.answers()?;
             // The folder exists before the source is stored relative to it.
             std::fs::create_dir_all(&cli.project).into_diagnostic()?;
+            let src = src.map(|s| expand_source(&s)).transpose()?;
             let src = src.map(|s| relative_to_root(&cli.project, s));
             let mut new = ManifestFile::new(src.as_deref());
             // `init` refuses an existing manifest: nothing to fetch then.
@@ -275,7 +276,7 @@ fn run(cli: Cli) -> Result<u8> {
             answers,
         } => {
             let answers = answers.answers()?;
-            let src = relative_to_root(&cli.project, src);
+            let src = relative_to_root(&cli.project, expand_source(&src)?);
             if no_sync {
                 let mut edited = read_manifest(manifest)?;
                 edited.add_layer(&src, name.as_deref(), version.as_deref())?;
@@ -470,6 +471,29 @@ fn init(path: &Path, manifest: &ManifestFile) -> Result<()> {
     Ok(())
 }
 
+/// `gh:<owner>/<repo>` and `gl:<path>` on the command line: the full URL, which the manifest
+/// keeps (explicit for `trusted_sources` and in a review). Anything else as given.
+fn expand_source(src: &str) -> Result<String> {
+    let (host, path) = match src.split_once(':') {
+        Some(("gh", path)) => ("github.com", path),
+        Some(("gl", path)) => ("gitlab.com", path),
+        _ => return Ok(src.to_owned()),
+    };
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let parts: Vec<&str> = path.split('/').collect();
+    let named = parts.len() >= 2
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && *p != "." && *p != "..");
+    if !named || path.starts_with('-') || (host == "github.com" && parts.len() != 2) {
+        return Err(miette!(
+            "{src:?}: expected gh:<owner>/<repo> or gl:<group>/<project>"
+        ));
+    }
+    Ok(format!("https://{host}/{path}.git"))
+}
+
 /// A local `src` is given from the current folder, but the manifest stores it from the
 /// project's root, where `sync` reads it.
 fn relative_to_root(root: &Path, src: String) -> String {
@@ -496,4 +520,30 @@ fn relative_to_root(root: &Path, src: String) -> String {
 fn project_path(path: &str) -> String {
     let path = path.replace('\\', "/");
     path.strip_prefix("./").map_or(path.clone(), str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expand_source;
+
+    #[test]
+    fn short_sources_expand_to_their_url() {
+        let ok = |src: &str| expand_source(src).unwrap();
+        assert_eq!(ok("gh:o/r"), "https://github.com/o/r.git");
+        assert_eq!(ok("gh:o/r.git"), "https://github.com/o/r.git");
+        assert_eq!(ok("gl:group/sub/p/"), "https://gitlab.com/group/sub/p.git");
+        // Not a shortcut: as given.
+        for src in [
+            "../tpl",
+            "git+ssh://h/r",
+            "https://h/r",
+            "C:/tpl",
+            "ghost:x",
+        ] {
+            assert_eq!(ok(src), src);
+        }
+        for bad in ["gh:o", "gh:o/r/x", "gh:/r", "gh:o/../r", "gh:-o/r", "gl:g"] {
+            assert!(expand_source(bad).is_err(), "{bad}");
+        }
+    }
 }

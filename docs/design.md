@@ -381,6 +381,11 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   SSH keys and credential helpers apply. The URL comes after `--`: a
   manifest's `git+--upload-pack=<command>` would otherwise run the command
   on `sync`, without trust.
+- `gh:<owner>/<repo>` and `gl:<group>/<project>` on `init` and `add` (#171),
+  as Copier's: expanded to `https://github.com/<owner>/<repo>.git` there, so the manifest
+  keeps the full URL. One form of each source: `trusted_sources`, the cache
+  and a review see the URL; a manifest's `gh:` stays a local path. Not a
+  hostname of one's own (a company's GitLab): its URL is as short.
 - What the layer asks for: `version` (a tag, `v` prefix optional either
   way, else a semver range against the `[v]X.Y.Z` tags; a bare `X.Y.Z` is
   that version only, not `^X.Y.Z`), `branch` or `rev`, one of the three. No
