@@ -56,6 +56,7 @@ pub struct Hits {
 
 pub struct Form<'a> {
     pub fields: Vec<Field<'a>>,
+    spec: &'a TemplateSpec,
     given: &'a toml::Table,
     pub table: TableState,
     pub focus: Focus,
@@ -64,8 +65,9 @@ pub struct Form<'a> {
 }
 
 impl<'a> Form<'a> {
-    /// The questions not given yet, each filled in with its default. A `table` is never asked.
-    pub fn new(spec: &'a TemplateSpec, given: &'a toml::Table) -> Self {
+    /// The questions not given yet, each filled in with its answer of a screen before (`typed`)
+    /// or its default. A `table` is never asked.
+    pub fn new(spec: &'a TemplateSpec, given: &'a toml::Table, typed: &toml::Table) -> Self {
         let fields = spec
             .questions
             .iter()
@@ -73,12 +75,17 @@ impl<'a> Form<'a> {
             .map(|(name, q)| Field {
                 name,
                 q,
-                value: q.default.clone().unwrap_or_else(|| empty(q)),
-                seen: false,
+                value: typed
+                    .get(name.as_str())
+                    .or(q.default.as_ref())
+                    .cloned()
+                    .unwrap_or_else(|| empty(q)),
+                seen: typed.contains_key(name.as_str()),
             })
             .collect();
         let mut form = Self {
             fields,
+            spec,
             given,
             table: TableState::default().with_selected(Some(0)),
             focus: Focus::Table,
@@ -89,20 +96,52 @@ impl<'a> Form<'a> {
         form
     }
 
-    /// The fields whose `when` holds, with the answers before them.
+    /// The fields whose `when` holds, with the answers before them, as a sync resolves them
+    /// (`resolve::resolve_answers`): a hidden question's default, a given answer in its turn.
     pub fn visible(&self) -> Vec<usize> {
-        let mut answers = self.given.clone();
+        let mut answers = toml::Table::new();
         let mut shown = Vec::new();
-        for (i, f) in self.fields.iter().enumerate() {
-            let on = f.q.when.as_ref().is_none_or(|when| {
-                tpl3k_core::render::condition(when, &answers, f.name).unwrap_or(true)
+        for (name, q) in &self.spec.questions {
+            let field = self.fields.iter().position(|f| f.name == name);
+            // A `when` that fails is the sync's error to tell: shown here.
+            let on = q.when.as_ref().is_none_or(|when| {
+                let at = format!("questions.{name}");
+                tpl3k_core::render::condition(when, &answers, &at).unwrap_or(true)
             });
-            if on {
-                answers.insert(f.name.to_owned(), f.value.clone());
-                shown.push(i);
+            let value = match (on, field) {
+                (false, _) => q.default.clone(),
+                (true, Some(i)) => {
+                    shown.push(i);
+                    Some(self.fields[i].value.clone())
+                }
+                (true, None) => self.given.get(name).cloned().or_else(|| q.default.clone()),
+            };
+            if let Some(value) = value {
+                answers.insert(name.clone(), value);
             }
         }
         shown
+    }
+
+    /// Generate, when every answer shown passes the checks of a sync; else the first refused
+    /// row is selected, its text open with why.
+    fn generate(&mut self) -> Outcome {
+        for (row, i) in self.visible().into_iter().enumerate() {
+            let f = &self.fields[i];
+            if let Err(why) = tpl3k_core::resolve::check(f.name, f.q, &f.value) {
+                self.table.select(Some(row));
+                self.focus = Focus::Table;
+                if matches!(f.q.kind, QuestionType::String | QuestionType::Int) {
+                    let text = plain(&f.value);
+                    self.mode = Mode::Edit {
+                        text,
+                        error: Some(why.to_string()),
+                    };
+                }
+                return Outcome::Open;
+            }
+        }
+        Outcome::Generate
     }
 
     /// The answers of the fields shown.
@@ -137,6 +176,8 @@ impl<'a> Form<'a> {
         }
         let outcome = match self.mode {
             Mode::Browse => self.browse(key.code, ctrl),
+            // A Ctrl key types nothing in a popup.
+            _ if ctrl => Outcome::Open,
             _ => {
                 self.popup(key.code);
                 Outcome::Open
@@ -156,7 +197,7 @@ impl<'a> Form<'a> {
                 return Outcome::Cancel;
             }
             MouseEventKind::Down(MouseButton::Left) if self.hits.generate.contains(at) => {
-                return Outcome::Generate;
+                return self.generate();
             }
             MouseEventKind::Down(MouseButton::Left) if self.hits.rows.contains(at) => {
                 let row = self.table.offset() + usize::from(at.y - self.hits.rows.y);
@@ -175,7 +216,7 @@ impl<'a> Form<'a> {
 
     fn browse(&mut self, code: KeyCode, ctrl: bool) -> Outcome {
         match (self.focus, code) {
-            (_, KeyCode::Char('s')) if ctrl => return Outcome::Generate,
+            (_, KeyCode::Char('s')) if ctrl => return self.generate(),
             (_, KeyCode::Esc) => return Outcome::Cancel,
             (Focus::Table, KeyCode::Tab) | (Focus::Cancel, KeyCode::BackTab) => {
                 self.focus = Focus::Generate;
@@ -193,7 +234,7 @@ impl<'a> Form<'a> {
                     Focus::Cancel
                 };
             }
-            (Focus::Generate, KeyCode::Enter | KeyCode::Char(' ')) => return Outcome::Generate,
+            (Focus::Generate, KeyCode::Enter | KeyCode::Char(' ')) => return self.generate(),
             (Focus::Cancel, KeyCode::Enter | KeyCode::Char(' ')) => return Outcome::Cancel,
             (Focus::Generate | Focus::Cancel, KeyCode::Up) => self.focus = Focus::Table,
             (Focus::Table, KeyCode::Up | KeyCode::Char('k')) => self.table.select_previous(),
@@ -466,7 +507,7 @@ default = {}
     fn defaults_filled_in_given_and_tables_left_out() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::toml! { size = 3 };
-        let form = Form::new(&spec, &given);
+        let form = Form::new(&spec, &given, &toml::Table::new());
         let names: Vec<&str> = form.fields.iter().map(|f| f.name).collect();
         assert_eq!(
             names,
@@ -483,7 +524,7 @@ default = {}
     fn a_toggle_shows_the_question_it_enables() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given);
+        let mut form = Form::new(&spec, &given, &toml::Table::new());
         row(&mut form, "docs");
         press(&mut form, &[KeyCode::Char(' ')]);
         assert_eq!(form.answers().get("docs_title"), Some(&"Docs".into()));
@@ -496,7 +537,7 @@ default = {}
     fn a_text_is_checked_in_its_popup() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given);
+        let mut form = Form::new(&spec, &given, &toml::Table::new());
         let mut keys = vec![
             KeyCode::Enter,
             KeyCode::Backspace,
@@ -530,7 +571,7 @@ default = {}
     fn an_int_refuses_a_word() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given);
+        let mut form = Form::new(&spec, &given, &toml::Table::new());
         row(&mut form, "size");
         press(
             &mut form,
@@ -555,7 +596,7 @@ default = {}
     fn choices_and_reset() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given);
+        let mut form = Form::new(&spec, &given, &toml::Table::new());
         row(&mut form, "python");
         press(&mut form, &[KeyCode::Left]);
         assert_eq!(form.answers().get("python"), Some(&"3.14".into()));
@@ -572,7 +613,7 @@ default = {}
     fn several_choices_stay_in_their_order() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given);
+        let mut form = Form::new(&spec, &given, &toml::Table::new());
         row(&mut form, "rules");
         let keys = [
             KeyCode::Enter,
@@ -598,7 +639,7 @@ default = {}
     fn a_list_typed_item_by_item() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given);
+        let mut form = Form::new(&spec, &given, &toml::Table::new());
         row(&mut form, "keywords");
         press(&mut form, &[KeyCode::Enter, KeyCode::Char('a')]);
         for item in ["web", "shop", "api, v2"] {
@@ -620,7 +661,7 @@ default = {}
     fn tab_and_the_buttons() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given);
+        let mut form = Form::new(&spec, &given, &toml::Table::new());
         assert_eq!(press(&mut form, &[KeyCode::Tab]), Outcome::Open);
         assert_eq!(form.focus, Focus::Generate);
         assert_eq!(
@@ -643,7 +684,7 @@ default = {}
     fn clicks_on_a_row_and_a_button() {
         let spec = TemplateSpec::parse(SPEC).unwrap();
         let given = toml::Table::new();
-        let mut form = Form::new(&spec, &given);
+        let mut form = Form::new(&spec, &given, &toml::Table::new());
         form.hits = Hits {
             rows: Rect::new(2, 5, 60, 10),
             cancel: Rect::new(40, 20, 10, 1),
@@ -663,5 +704,61 @@ default = {}
         assert_eq!(form.fields[form.current()].name, "docs");
         assert_eq!(form.mouse(click(45, 20)), Outcome::Cancel);
         assert_eq!(form.mouse(click(53, 20)), Outcome::Generate);
+    }
+
+    #[test]
+    fn generate_refuses_an_answer_a_sync_would_refuse() {
+        let spec = "[template]\nname = \"t\"\n[questions.a]\ntype = \"bool\"\ndefault = true\n\
+                    [questions.slug]\ntype = \"string\"\nvalidate = \"^[a-z]+$\"\n";
+        let spec = TemplateSpec::parse(spec).unwrap();
+        let given = toml::Table::new();
+        let mut form = Form::new(&spec, &given, &toml::Table::new());
+        assert_eq!(
+            press(&mut form, &[KeyCode::Tab, KeyCode::Enter]),
+            Outcome::Open
+        );
+        assert_eq!(form.fields[form.current()].name, "slug");
+        assert!(
+            matches!(&form.mode, Mode::Edit { error: Some(why), .. } if why.contains("does not match"))
+        );
+        press(&mut form, &typed("ok"));
+        press(&mut form, &[KeyCode::Enter]);
+        let ctrl_s = KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL);
+        assert_eq!(form.key(ctrl_s), Outcome::Generate);
+    }
+
+    #[test]
+    fn when_sees_what_a_sync_sees() {
+        // `a` is hidden, so its default counts; `b` follows it, as `resolve_answers` does.
+        let spec = "[template]\nname = \"t\"\n[questions.off]\ntype = \"bool\"\ndefault = false\n\
+                    [questions.a]\ntype = \"string\"\ndefault = \"x\"\nwhen = \"{{ off }}\"\n\
+                    [questions.b]\ntype = \"string\"\nwhen = \"{{ a == 'x' }}\"\n";
+        let spec = TemplateSpec::parse(spec).unwrap();
+        let given = toml::Table::new();
+        let form = Form::new(&spec, &given, &toml::Table::new());
+        let names: Vec<&str> = form
+            .visible()
+            .iter()
+            .map(|&i| form.fields[i].name)
+            .collect();
+        assert_eq!(names, ["off", "b"]);
+    }
+
+    #[test]
+    fn typed_answers_come_back_and_ctrl_types_nothing() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let typed: toml::Table = "name = \"shop\"".parse().unwrap();
+        let mut form = Form::new(&spec, &given, &typed);
+        assert_eq!(form.answers().get("name"), Some(&"shop".into()));
+        press(&mut form, &[KeyCode::Enter]);
+        form.key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+        assert_eq!(
+            form.mode,
+            Mode::Edit {
+                text: "shop".into(),
+                error: None
+            }
+        );
     }
 }

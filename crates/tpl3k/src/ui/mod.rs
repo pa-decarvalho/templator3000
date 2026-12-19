@@ -19,20 +19,25 @@ pub struct Context<'a> {
     pub current: usize,
     /// Its name and version, shown in the header.
     pub template: String,
+    /// Why the answers of the screen before were refused (the template's `[[checks]]`).
+    pub refused: Option<String>,
 }
 
-/// The answers of the questions not in `given`, or `None` when the user cancels.
+/// The answers of the questions not in `given`, or `None` when the user cancels. `typed`: the
+/// answers of the screen before, when they were refused.
 pub fn ask(
     spec: &TemplateSpec,
     given: &toml::Table,
+    typed: &toml::Table,
     at: &Context,
 ) -> io::Result<Option<toml::Table>> {
-    let mut form = Form::new(spec, given);
+    let mut form = Form::new(spec, given, typed);
     if form.visible().is_empty() {
         return Ok(Some(toml::Table::new()));
     }
-    let mut terminal = ratatui::init();
-    execute!(io::stdout(), EnableMouseCapture)?;
+    let mut terminal = ratatui::try_init()?;
+    // Without the mouse, the keys still work.
+    let _ = execute!(io::stdout(), EnableMouseCapture);
     let outcome = (|| loop {
         terminal.draw(|f| draw::draw(f, at, &mut form))?;
         let outcome = match event::read()? {

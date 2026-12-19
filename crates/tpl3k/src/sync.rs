@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -184,32 +184,39 @@ pub fn prepare(
         let mut asked = Vec::new();
         let shared = &manifest.manifest().shared;
         // In a terminal, every question of a layer's first generation is in one screen.
-        let mut given = layer.answers.clone();
-        let screen =
-            first && synced && !no_input && std::io::IsTerminal::is_terminal(&std::io::stdin());
-        if screen {
-            let mut known = shared.clone();
-            known.extend(given.clone());
-            let at = crate::ui::Context {
-                layers: layers.iter().map(|l| l.name()).collect(),
-                current: index,
-                template: [Some(spec.template.name.as_str()), version.as_deref()]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            };
-            let Some(filled) = crate::ui::ask(&spec, &known, &at).into_diagnostic()? else {
-                bail!("interrupted");
-            };
-            for (name, value) in filled {
-                if spec.questions[&name].default.as_ref() != Some(&value) {
-                    asked.push((name.clone(), value.clone()));
-                }
-                given.insert(name, value);
-            }
-        }
+        let screen = first
+            && synced
+            && !no_input
+            && std::io::stdin().is_terminal()
+            && std::io::stdout().is_terminal();
+        let mut known = shared.clone();
+        known.extend(layer.answers.clone());
+        let mut at = crate::ui::Context {
+            layers: layers.iter().map(|l| l.name()).collect(),
+            current: index,
+            template: match &version {
+                Some(v) => format!("{} {v}", spec.template.name),
+                None => spec.template.name.clone(),
+            },
+            refused: None,
+        };
+        // The screen's answers, kept when the template's checks refuse them.
+        let mut typed = toml::Table::new();
         let answers = loop {
+            let mut given = layer.answers.clone();
+            if screen {
+                let Some(filled) = crate::ui::ask(&spec, &known, &typed, &at).into_diagnostic()?
+                else {
+                    bail!("interrupted");
+                };
+                for (name, value) in &filled {
+                    if spec.questions[name].default.as_ref() != Some(value) {
+                        asked.push((name.clone(), value.clone()));
+                    }
+                }
+                given.extend(filled.clone());
+                typed = filled;
+            }
             let mut prompted = false;
             let ask = |name: &str, q: &Question| {
                 let value = if no_input {
@@ -231,6 +238,10 @@ pub fn prepare(
             }
             match render::check_answers(&spec, &answers, &exported) {
                 // What was typed is not lost with the command: asked again.
+                Err(Error::RefusedAnswers { reasons, .. }) if screen => {
+                    at.refused = Some(reasons.join(" · "));
+                    asked.clear();
+                }
                 Err(e @ Error::RefusedAnswers { .. }) if prompted => {
                     eprintln!("{:?}", miette::Report::from(e));
                     asked.clear();
