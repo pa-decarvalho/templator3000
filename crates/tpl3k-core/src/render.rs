@@ -246,7 +246,7 @@ pub fn hooks(
 }
 
 /// A question's `when`, with the answers before it.
-pub(crate) fn condition(text: &str, answers: &toml::Table, at: &str) -> Result<bool, Error> {
+pub fn condition(text: &str, answers: &toml::Table, at: &str) -> Result<bool, Error> {
     is_true(eval(&env(), text, answers, at)?, at)
 }
 

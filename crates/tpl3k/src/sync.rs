@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -150,7 +150,7 @@ pub fn prepare(
     let mut messages = Vec::new();
     // The exports of the layers rendered so far, by name.
     let mut exported = toml::Table::new();
-    for layer in layers {
+    for (index, layer) in layers.iter().enumerate() {
         let locked = old.layers.iter().find(|l| l.name == layer.name());
         // `upgrade <name>` moves that layer only.
         let upgrade = git.upgrade && only.is_none_or(|n| n == layer.name());
@@ -182,7 +182,41 @@ pub fn prepare(
         // A layer generated for the first time asks every question, as `init` and `add` do.
         let first = locked.is_none_or(|l| l.src != layer.src);
         let mut asked = Vec::new();
+        let shared = &manifest.manifest().shared;
+        // In a terminal, every question of a layer's first generation is in one screen.
+        let screen = first
+            && synced
+            && !no_input
+            && std::io::stdin().is_terminal()
+            && std::io::stdout().is_terminal();
+        let mut known = shared.clone();
+        known.extend(layer.answers.clone());
+        let mut at = crate::ui::Context {
+            layers: layers.iter().map(|l| l.name()).collect(),
+            current: index,
+            template: match &version {
+                Some(v) => format!("{} {v}", spec.template.name),
+                None => spec.template.name.clone(),
+            },
+            refused: None,
+        };
+        // The screen's answers, kept when the template's checks refuse them.
+        let mut typed = toml::Table::new();
         let answers = loop {
+            let mut given = layer.answers.clone();
+            if screen {
+                let Some(filled) = crate::ui::ask(&spec, &known, &typed, &at).into_diagnostic()?
+                else {
+                    bail!("interrupted");
+                };
+                for (name, value) in &filled {
+                    if spec.questions[name].default.as_ref() != Some(value) {
+                        asked.push((name.clone(), value.clone()));
+                    }
+                }
+                given.extend(filled.clone());
+                typed = filled;
+            }
             let mut prompted = false;
             let ask = |name: &str, q: &Question| {
                 let value = if no_input {
@@ -197,14 +231,17 @@ pub fn prepare(
                 }
                 value
             };
-            let shared = &manifest.manifest().shared;
             let answers =
-                resolve::resolve_answers(&spec, &layer.answers, shared, first && synced, ask)?;
+                resolve::resolve_answers(&spec, &given, shared, first && synced && !screen, ask)?;
             if template::INTERRUPTED.load(Ordering::Relaxed) {
                 bail!("interrupted");
             }
             match render::check_answers(&spec, &answers, &exported) {
                 // What was typed is not lost with the command: asked again.
+                Err(Error::RefusedAnswers { reasons, .. }) if screen => {
+                    at.refused = Some(reasons.join(" · "));
+                    asked.clear();
+                }
                 Err(e @ Error::RefusedAnswers { .. }) if prompted => {
                     eprintln!("{:?}", miette::Report::from(e));
                     asked.clear();

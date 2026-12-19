@@ -3,6 +3,7 @@ mod inspect;
 mod sync;
 mod template;
 mod trust;
+mod ui;
 mod upgrade;
 
 use std::io::Write;

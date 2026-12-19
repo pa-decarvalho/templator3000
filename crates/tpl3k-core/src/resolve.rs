@@ -161,7 +161,7 @@ pub fn resolve_answers(
     Ok(resolved)
 }
 
-pub(crate) fn check(name: &str, q: &Question, value: &toml::Value) -> Result<(), Error> {
+pub fn check(name: &str, q: &Question, value: &toml::Value) -> Result<(), Error> {
     let invalid = |reason: String| {
         Err(Error::InvalidAnswer {
             name: name.to_owned(),

@@ -118,11 +118,12 @@ placeholder = "jane@example.com"   # grey in the empty field: an example, not a 
 
 [questions.description]
 type = "string"
-multiline = true                   # `e` opens $VISUAL or $EDITOR; the text is the answer
+multiline = true                   # typed in the screen; at a later prompt, `e` opens $VISUAL or $EDITOR
 ```
 
 A `placeholder` is never the answer: Enter on an empty field gives an empty
-text. A `multiline` answer holds line breaks (the editor's last one is
+text. In the questions' screen, Enter in a `multiline` text starts a new
+line and Esc ends it. A `multiline` answer holds line breaks (the editor's last one is
 dropped): put it where they fit, or `{{ description | tojson }}` in a TOML or
 JSON string. One or the other on a question, not both: the editor shows no
 placeholder. A question with a `default` shows it filled in instead.

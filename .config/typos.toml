@@ -2,3 +2,7 @@
 [files]
 # Generated: commit hashes.
 extend-exclude = ["CHANGELOG.md"]
+
+[default.extend-words]
+# A crate: the terminal screen of the questions.
+ratatui = "ratatui"

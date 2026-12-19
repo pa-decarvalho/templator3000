@@ -46,8 +46,8 @@ Tab can complete the commands: see [Shell completion](https://pa-decarvalho.gith
 
 ## Quick start
 
-Generate a project from a template on GitHub; `tpl3k` asks the template's
-questions:
+Generate a project from a template on GitHub; `tpl3k` shows the template's
+questions in one screen, their defaults filled in:
 
 ```console
 $ tpl3k --trust init https://github.com/pa-decarvalho/tpl3k-template-example --project my-app
