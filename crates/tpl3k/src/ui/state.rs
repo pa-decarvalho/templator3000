@@ -1,0 +1,667 @@
+//! The screen's state: what the keys and the clicks change, without a terminal.
+
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::layout::{Position, Rect};
+use ratatui::widgets::TableState;
+use tpl3k_core::model::{Question, QuestionType, TemplateSpec};
+
+pub struct Field<'a> {
+    pub name: &'a str,
+    pub q: &'a Question,
+    pub value: toml::Value,
+    pub seen: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Mode {
+    Browse,
+    /// The text being typed, and why the last one was refused.
+    Edit {
+        text: String,
+        error: Option<String>,
+    },
+    /// The cursor in the choices.
+    Pick(usize),
+    /// The items, the cursor (`items.len()`: add one), the item being typed.
+    List {
+        items: Vec<String>,
+        at: usize,
+        typing: Option<String>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Focus {
+    Table,
+    Generate,
+    Cancel,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    Open,
+    Generate,
+    Cancel,
+}
+
+/// Where the last drawing put what a click can hit.
+#[derive(Default)]
+pub struct Hits {
+    pub rows: Rect,
+    pub cancel: Rect,
+    pub generate: Rect,
+}
+
+pub struct Form<'a> {
+    pub fields: Vec<Field<'a>>,
+    given: &'a toml::Table,
+    pub table: TableState,
+    pub focus: Focus,
+    pub mode: Mode,
+    pub hits: Hits,
+}
+
+impl<'a> Form<'a> {
+    /// The questions not given yet, each filled in with its default. A `table` is never asked.
+    pub fn new(spec: &'a TemplateSpec, given: &'a toml::Table) -> Self {
+        let fields = spec
+            .questions
+            .iter()
+            .filter(|(name, q)| !given.contains_key(*name) && q.kind != QuestionType::Table)
+            .map(|(name, q)| Field {
+                name,
+                q,
+                value: q.default.clone().unwrap_or_else(|| empty(q)),
+                seen: false,
+            })
+            .collect();
+        let mut form = Self {
+            fields,
+            given,
+            table: TableState::default().with_selected(Some(0)),
+            focus: Focus::Table,
+            mode: Mode::Browse,
+            hits: Hits::default(),
+        };
+        form.settle();
+        form
+    }
+
+    /// The fields whose `when` holds, with the answers before them.
+    pub fn visible(&self) -> Vec<usize> {
+        let mut answers = self.given.clone();
+        let mut shown = Vec::new();
+        for (i, f) in self.fields.iter().enumerate() {
+            let on = f.q.when.as_ref().is_none_or(|when| {
+                tpl3k_core::render::condition(when, &answers, f.name).unwrap_or(true)
+            });
+            if on {
+                answers.insert(f.name.to_owned(), f.value.clone());
+                shown.push(i);
+            }
+        }
+        shown
+    }
+
+    /// The answers of the fields shown.
+    pub fn answers(&self) -> toml::Table {
+        self.visible()
+            .into_iter()
+            .map(|i| (self.fields[i].name.to_owned(), self.fields[i].value.clone()))
+            .collect()
+    }
+
+    /// The field of the selected row.
+    pub fn current(&self) -> usize {
+        self.visible()[self.table.selected().unwrap_or(0)]
+    }
+
+    /// The selected row stays in the rows shown (a `when` may hide some), and is seen.
+    fn settle(&mut self) {
+        let rows = self.visible().len();
+        if rows == 0 {
+            return;
+        }
+        let row = self.table.selected().unwrap_or(0).min(rows - 1);
+        self.table.select(Some(row));
+        let i = self.current();
+        self.fields[i].seen = true;
+    }
+
+    pub fn key(&mut self, key: KeyEvent) -> Outcome {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl && key.code == KeyCode::Char('c') {
+            return Outcome::Cancel;
+        }
+        let outcome = match self.mode {
+            Mode::Browse => self.browse(key.code, ctrl),
+            _ => {
+                self.popup(key.code);
+                Outcome::Open
+            }
+        };
+        self.settle();
+        outcome
+    }
+
+    pub fn mouse(&mut self, event: MouseEvent) -> Outcome {
+        if self.mode != Mode::Browse {
+            return Outcome::Open;
+        }
+        let at = Position::new(event.column, event.row);
+        match event.kind {
+            MouseEventKind::Down(MouseButton::Left) if self.hits.cancel.contains(at) => {
+                return Outcome::Cancel;
+            }
+            MouseEventKind::Down(MouseButton::Left) if self.hits.generate.contains(at) => {
+                return Outcome::Generate;
+            }
+            MouseEventKind::Down(MouseButton::Left) if self.hits.rows.contains(at) => {
+                let row = self.table.offset() + usize::from(at.y - self.hits.rows.y);
+                if row < self.visible().len() {
+                    self.table.select(Some(row));
+                    self.focus = Focus::Table;
+                }
+            }
+            MouseEventKind::ScrollUp => self.table.select_previous(),
+            MouseEventKind::ScrollDown => self.table.select_next(),
+            _ => {}
+        }
+        self.settle();
+        Outcome::Open
+    }
+
+    fn browse(&mut self, code: KeyCode, ctrl: bool) -> Outcome {
+        match (self.focus, code) {
+            (_, KeyCode::Char('s')) if ctrl => return Outcome::Generate,
+            (_, KeyCode::Esc) => return Outcome::Cancel,
+            (Focus::Table, KeyCode::Tab) | (Focus::Cancel, KeyCode::BackTab) => {
+                self.focus = Focus::Generate;
+            }
+            (Focus::Generate, KeyCode::Tab) | (Focus::Table, KeyCode::BackTab) => {
+                self.focus = Focus::Cancel;
+            }
+            (Focus::Cancel, KeyCode::Tab) | (Focus::Generate, KeyCode::BackTab) => {
+                self.focus = Focus::Table;
+            }
+            (Focus::Generate | Focus::Cancel, KeyCode::Left | KeyCode::Right) => {
+                self.focus = if self.focus == Focus::Cancel {
+                    Focus::Generate
+                } else {
+                    Focus::Cancel
+                };
+            }
+            (Focus::Generate, KeyCode::Enter | KeyCode::Char(' ')) => return Outcome::Generate,
+            (Focus::Cancel, KeyCode::Enter | KeyCode::Char(' ')) => return Outcome::Cancel,
+            (Focus::Generate | Focus::Cancel, KeyCode::Up) => self.focus = Focus::Table,
+            (Focus::Table, KeyCode::Up | KeyCode::Char('k')) => self.table.select_previous(),
+            (Focus::Table, KeyCode::Down | KeyCode::Char('j')) => {
+                let last = self.visible().len() - 1;
+                let row = self.table.selected().unwrap_or(0);
+                self.table.select(Some((row + 1).min(last)));
+            }
+            (Focus::Table, code) => self.change(code),
+            _ => {}
+        }
+        Outcome::Open
+    }
+
+    /// A key on the selected row: change its value, or open its popup.
+    fn change(&mut self, code: KeyCode) {
+        let i = self.current();
+        let f = &mut self.fields[i];
+        let position = |v: &toml::Value| f.q.choices.iter().position(|c| c == v).unwrap_or(0);
+        match (&f.q.kind, code) {
+            (_, KeyCode::Char('r')) => f.value = f.q.default.clone().unwrap_or_else(|| empty(f.q)),
+            (
+                QuestionType::Bool,
+                KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right,
+            ) => {
+                f.value = (!f.value.as_bool().unwrap_or(false)).into();
+            }
+            (QuestionType::Choice, KeyCode::Left | KeyCode::Right) => {
+                let n = f.q.choices.len();
+                let now = position(&f.value);
+                let next = if code == KeyCode::Left {
+                    now + n - 1
+                } else {
+                    now + 1
+                };
+                f.value = f.q.choices[next % n].clone();
+            }
+            (QuestionType::Choice, KeyCode::Enter | KeyCode::Char(' ')) => {
+                self.mode = Mode::Pick(position(&f.value));
+            }
+            (QuestionType::Multichoice, KeyCode::Enter | KeyCode::Char(' ')) => {
+                self.mode = Mode::Pick(0);
+            }
+            (QuestionType::List, KeyCode::Enter) => {
+                let items = f.value.as_array().map(|a| a.iter().map(plain).collect());
+                self.mode = Mode::List {
+                    items: items.unwrap_or_default(),
+                    at: 0,
+                    typing: None,
+                };
+            }
+            (QuestionType::String | QuestionType::Int, KeyCode::Enter) => {
+                let text = match &f.value {
+                    toml::Value::String(s) => s.clone(),
+                    v => v.to_string(),
+                };
+                self.mode = Mode::Edit { text, error: None };
+            }
+            _ => {}
+        }
+    }
+
+    /// A key in the open popup.
+    fn popup(&mut self, code: KeyCode) {
+        let i = self.current();
+        let f = &mut self.fields[i];
+        match &mut self.mode {
+            Mode::Browse => {}
+            Mode::Edit { text, error } => match code {
+                KeyCode::Esc if !f.q.multiline => self.mode = Mode::Browse,
+                KeyCode::Enter if f.q.multiline => text.push('\n'),
+                // Esc ends a text of several lines; Enter, of one.
+                KeyCode::Enter | KeyCode::Esc => match parse(f.name, f.q, text) {
+                    Ok(value) => {
+                        f.value = value;
+                        self.mode = Mode::Browse;
+                    }
+                    Err(why) => *error = Some(why),
+                },
+                KeyCode::Backspace => drop(text.pop()),
+                KeyCode::Char(c) => text.push(c),
+                _ => {}
+            },
+            Mode::Pick(at) => {
+                let n = f.q.choices.len();
+                let multi = f.q.kind == QuestionType::Multichoice;
+                match code {
+                    KeyCode::Up | KeyCode::Char('k') => *at = (*at + n - 1) % n,
+                    KeyCode::Down | KeyCode::Char('j') => *at = (*at + 1) % n,
+                    KeyCode::Char(' ') if multi => {
+                        let choice = &f.q.choices[*at];
+                        let mut items = f.value.as_array().cloned().unwrap_or_default();
+                        match items.iter().position(|v| v == choice) {
+                            Some(p) => drop(items.remove(p)),
+                            None => items.push(choice.clone()),
+                        }
+                        // In the choices' order.
+                        items.sort_by_key(|v| f.q.choices.iter().position(|c| c == v));
+                        f.value = toml::Value::Array(items);
+                    }
+                    KeyCode::Char('a') if multi => {
+                        f.value = toml::Value::Array(f.q.choices.clone());
+                    }
+                    KeyCode::Enter if !multi => {
+                        f.value = f.q.choices[*at].clone();
+                        self.mode = Mode::Browse;
+                    }
+                    KeyCode::Enter | KeyCode::Esc => self.mode = Mode::Browse,
+                    _ => {}
+                }
+            }
+            Mode::List { items, at, typing } => match (typing.take(), code) {
+                (Some(buffer), KeyCode::Enter) => {
+                    let item = buffer.trim().to_owned();
+                    let adding = *at == items.len();
+                    let typed = !item.is_empty();
+                    match (adding, typed) {
+                        (false, false) => drop(items.remove(*at)),
+                        (false, true) => items[*at] = item,
+                        (true, false) => {}
+                        (true, true) => {
+                            items.push(item);
+                            *at += 1;
+                        }
+                    }
+                    // A new item opens the next one: a list is typed line by line.
+                    *typing = (adding && typed).then(String::new);
+                }
+                (Some(_), KeyCode::Esc) => {}
+                (Some(mut buffer), KeyCode::Backspace) => {
+                    buffer.pop();
+                    *typing = Some(buffer);
+                }
+                (Some(mut buffer), KeyCode::Char(c)) => {
+                    buffer.push(c);
+                    *typing = Some(buffer);
+                }
+                (Some(buffer), _) => *typing = Some(buffer),
+                (None, KeyCode::Up | KeyCode::Char('k')) => *at = at.saturating_sub(1),
+                (None, KeyCode::Down | KeyCode::Char('j')) => *at = (*at + 1).min(items.len()),
+                (None, KeyCode::Char('K')) if *at > 0 && *at < items.len() => {
+                    items.swap(*at, *at - 1);
+                    *at -= 1;
+                }
+                (None, KeyCode::Char('J')) if *at + 1 < items.len() => {
+                    items.swap(*at, *at + 1);
+                    *at += 1;
+                }
+                (None, KeyCode::Char('d') | KeyCode::Delete) if *at < items.len() => {
+                    items.remove(*at);
+                }
+                (None, KeyCode::Char('a')) => {
+                    *at = items.len();
+                    *typing = Some(String::new());
+                }
+                (None, KeyCode::Enter) => {
+                    *typing = Some(items.get(*at).cloned().unwrap_or_default())
+                }
+                (None, KeyCode::Esc | KeyCode::Tab) => {
+                    f.value = toml::Value::Array(items.drain(..).map(Into::into).collect());
+                    self.mode = Mode::Browse;
+                }
+                (None, _) => {}
+            },
+        }
+    }
+}
+
+fn empty(q: &Question) -> toml::Value {
+    match q.kind {
+        QuestionType::String => "".into(),
+        QuestionType::Int => 0.into(),
+        QuestionType::Bool => false.into(),
+        QuestionType::Choice => q.choices[0].clone(),
+        QuestionType::Multichoice | QuestionType::List => toml::Value::Array(vec![]),
+        QuestionType::Table => toml::Value::Table(toml::Table::new()),
+    }
+}
+
+pub fn plain(v: &toml::Value) -> String {
+    v.as_str().map_or_else(|| v.to_string(), str::to_owned)
+}
+
+/// A typed text as an answer, checked as a sync checks it (`validate`).
+fn parse(name: &str, q: &Question, text: &str) -> Result<toml::Value, String> {
+    let value = if q.kind == QuestionType::Int {
+        let n = text.trim().parse::<i64>();
+        n.map_err(|_| format!("{:?} is not a whole number", text.trim()))?
+            .into()
+    } else {
+        text.into()
+    };
+    tpl3k_core::resolve::check(name, q, &value).map_err(|e| e.to_string())?;
+    Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::crossterm::event::{KeyEventKind, KeyEventState};
+
+    const SPEC: &str = r#"
+[template]
+name = "t"
+
+[questions.name]
+type = "string"
+default = "app"
+validate = "^[a-z]+$"
+
+[questions.size]
+type = "int"
+default = 1
+
+[questions.docs]
+type = "bool"
+default = false
+
+[questions.docs_title]
+type = "string"
+default = "Docs"
+when = "{{ docs }}"
+
+[questions.python]
+type = "choice"
+choices = ["3.12", "3.13", "3.14"]
+default = "3.12"
+
+[questions.rules]
+type = "multichoice"
+choices = ["E", "F", "I"]
+default = []
+
+[questions.keywords]
+type = "list"
+default = []
+
+[questions.extra]
+type = "table"
+default = {}
+"#;
+
+    fn press(form: &mut Form, codes: &[KeyCode]) -> Outcome {
+        let mut outcome = Outcome::Open;
+        for &code in codes {
+            let event = KeyEvent {
+                code,
+                modifiers: KeyModifiers::NONE,
+                kind: KeyEventKind::Press,
+                state: KeyEventState::NONE,
+            };
+            outcome = form.key(event);
+        }
+        outcome
+    }
+
+    fn typed(text: &str) -> Vec<KeyCode> {
+        text.chars().map(KeyCode::Char).collect()
+    }
+
+    fn row(form: &mut Form, name: &str) {
+        let at = form
+            .visible()
+            .iter()
+            .position(|&i| form.fields[i].name == name);
+        form.table.select(at);
+    }
+
+    #[test]
+    fn defaults_filled_in_given_and_tables_left_out() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::toml! { size = 3 };
+        let form = Form::new(&spec, &given);
+        let names: Vec<&str> = form.fields.iter().map(|f| f.name).collect();
+        assert_eq!(
+            names,
+            ["name", "docs", "docs_title", "python", "rules", "keywords"]
+        );
+        // `docs_title` is hidden while `docs` is false.
+        let answers = form.answers();
+        assert_eq!(answers.get("name"), Some(&"app".into()));
+        assert!(!answers.contains_key("docs_title"));
+        assert!(form.fields[0].seen && !form.fields[1].seen);
+    }
+
+    #[test]
+    fn a_toggle_shows_the_question_it_enables() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let mut form = Form::new(&spec, &given);
+        row(&mut form, "docs");
+        press(&mut form, &[KeyCode::Char(' ')]);
+        assert_eq!(form.answers().get("docs_title"), Some(&"Docs".into()));
+        press(&mut form, &[KeyCode::Down]);
+        assert_eq!(form.fields[form.current()].name, "docs_title");
+        assert!(form.fields[form.current()].seen);
+    }
+
+    #[test]
+    fn a_text_is_checked_in_its_popup() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let mut form = Form::new(&spec, &given);
+        let mut keys = vec![
+            KeyCode::Enter,
+            KeyCode::Backspace,
+            KeyCode::Backspace,
+            KeyCode::Backspace,
+        ];
+        keys.extend(typed("My"));
+        keys.push(KeyCode::Enter);
+        press(&mut form, &keys);
+        let Mode::Edit {
+            error: Some(why), ..
+        } = &form.mode
+        else {
+            panic!("refused: {:?}", form.mode);
+        };
+        assert!(why.contains("does not match"), "{why}");
+        press(&mut form, &[KeyCode::Backspace, KeyCode::Backspace]);
+        press(&mut form, &typed("shop"));
+        press(&mut form, &[KeyCode::Enter]);
+        assert_eq!(form.mode, Mode::Browse);
+        assert_eq!(form.answers().get("name"), Some(&"shop".into()));
+        // Esc leaves a one-line text as it was.
+        press(
+            &mut form,
+            &[KeyCode::Enter, KeyCode::Char('x'), KeyCode::Esc],
+        );
+        assert_eq!(form.answers().get("name"), Some(&"shop".into()));
+    }
+
+    #[test]
+    fn an_int_refuses_a_word() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let mut form = Form::new(&spec, &given);
+        row(&mut form, "size");
+        press(
+            &mut form,
+            &[
+                KeyCode::Enter,
+                KeyCode::Backspace,
+                KeyCode::Char('x'),
+                KeyCode::Enter,
+            ],
+        );
+        assert!(
+            matches!(&form.mode, Mode::Edit { error: Some(why), .. } if why.contains("whole number"))
+        );
+        press(
+            &mut form,
+            &[KeyCode::Backspace, KeyCode::Char('8'), KeyCode::Enter],
+        );
+        assert_eq!(form.answers().get("size"), Some(&8.into()));
+    }
+
+    #[test]
+    fn choices_and_reset() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let mut form = Form::new(&spec, &given);
+        row(&mut form, "python");
+        press(&mut form, &[KeyCode::Left]);
+        assert_eq!(form.answers().get("python"), Some(&"3.14".into()));
+        press(
+            &mut form,
+            &[KeyCode::Enter, KeyCode::Down, KeyCode::Down, KeyCode::Enter],
+        );
+        assert_eq!(form.answers().get("python"), Some(&"3.13".into()));
+        press(&mut form, &[KeyCode::Char('r')]);
+        assert_eq!(form.answers().get("python"), Some(&"3.12".into()));
+    }
+
+    #[test]
+    fn several_choices_stay_in_their_order() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let mut form = Form::new(&spec, &given);
+        row(&mut form, "rules");
+        let keys = [
+            KeyCode::Enter,
+            KeyCode::Down,
+            KeyCode::Down,
+            KeyCode::Char(' '),
+        ];
+        press(&mut form, &keys);
+        press(
+            &mut form,
+            &[KeyCode::Up, KeyCode::Up, KeyCode::Char(' '), KeyCode::Enter],
+        );
+        let rules = toml::Value::Array(vec!["E".into(), "I".into()]);
+        assert_eq!(form.answers().get("rules"), Some(&rules));
+        press(
+            &mut form,
+            &[KeyCode::Enter, KeyCode::Char('a'), KeyCode::Enter],
+        );
+        assert_eq!(form.answers()["rules"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_list_typed_item_by_item() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let mut form = Form::new(&spec, &given);
+        row(&mut form, "keywords");
+        press(&mut form, &[KeyCode::Enter, KeyCode::Char('a')]);
+        for item in ["web", "shop", "api, v2"] {
+            press(&mut form, &typed(item));
+            press(&mut form, &[KeyCode::Enter]);
+        }
+        // An empty line ends the typing; K moves the last item up, d deletes the first.
+        press(
+            &mut form,
+            &[KeyCode::Enter, KeyCode::Up, KeyCode::Char('K')],
+        );
+        press(&mut form, &[KeyCode::Up, KeyCode::Char('d'), KeyCode::Esc]);
+        let items = toml::Value::Array(vec!["api, v2".into(), "shop".into()]);
+        assert_eq!(form.answers().get("keywords"), Some(&items));
+        assert_eq!(form.mode, Mode::Browse);
+    }
+
+    #[test]
+    fn tab_and_the_buttons() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let mut form = Form::new(&spec, &given);
+        assert_eq!(press(&mut form, &[KeyCode::Tab]), Outcome::Open);
+        assert_eq!(form.focus, Focus::Generate);
+        assert_eq!(
+            press(&mut form, &[KeyCode::Right, KeyCode::Enter]),
+            Outcome::Cancel
+        );
+        assert_eq!(
+            press(&mut form, &[KeyCode::BackTab, KeyCode::Up]),
+            Outcome::Open
+        );
+        assert_eq!(form.focus, Focus::Table);
+        assert_eq!(
+            press(&mut form, &[KeyCode::Tab, KeyCode::Enter]),
+            Outcome::Generate
+        );
+        assert_eq!(press(&mut form, &[KeyCode::Esc]), Outcome::Cancel);
+    }
+
+    #[test]
+    fn clicks_on_a_row_and_a_button() {
+        let spec = TemplateSpec::parse(SPEC).unwrap();
+        let given = toml::Table::new();
+        let mut form = Form::new(&spec, &given);
+        form.hits = Hits {
+            rows: Rect::new(2, 5, 60, 10),
+            cancel: Rect::new(40, 20, 10, 1),
+            generate: Rect::new(52, 20, 12, 1),
+        };
+        let click = |column, row| MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert_eq!(form.mouse(click(10, 7)), Outcome::Open);
+        assert_eq!(form.fields[form.current()].name, "docs");
+        assert!(form.fields[form.current()].seen);
+        // Below the last row: nothing.
+        form.mouse(click(10, 14));
+        assert_eq!(form.fields[form.current()].name, "docs");
+        assert_eq!(form.mouse(click(45, 20)), Outcome::Cancel);
+        assert_eq!(form.mouse(click(53, 20)), Outcome::Generate);
+    }
+}

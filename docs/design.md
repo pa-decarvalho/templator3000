@@ -406,7 +406,16 @@ when = "{{ use_click }}"   # rendered only when this gives true (else false)
   with `--no-input`, the defaults. Ctrl-C stops tpl3k (a default is not
   taken in silence). At first (#121) a question with a default was never
   asked: a first-time user saw no prompt. Rejected: `--ask-all`, which only
-  helps those who know it. `init` and `add`
+  helps those who know it. Those questions are in one ratatui screen (#201,
+  part of #200), the same on Linux, macOS and Windows: a table of every
+  question with its default, its answer and whether it was seen; popups to
+  type a text (`validate` checked before it closes), pick one or several
+  choices, and type a list item by item; Cancel and Generate buttons, by Tab
+  or a click (the mouse is captured: selecting text needs Shift in most
+  terminals); Ctrl-S generates, Esc cancels. The tabs show the manifest's
+  layers, the one asked selected (switching layers is #200's next point).
+  The later prompts (a new question without a default, a refused answer)
+  stay inquire's until #200 covers them. `init` and `add`
   also take `--no-sync` (#121): only the manifest is written, the questions as
   comments under `[layers.answers]`, so that a default stays the template's
   and is not frozen in the project. A question without a default is a comment

@@ -150,7 +150,7 @@ pub fn prepare(
     let mut messages = Vec::new();
     // The exports of the layers rendered so far, by name.
     let mut exported = toml::Table::new();
-    for layer in layers {
+    for (index, layer) in layers.iter().enumerate() {
         let locked = old.layers.iter().find(|l| l.name == layer.name());
         // `upgrade <name>` moves that layer only.
         let upgrade = git.upgrade && only.is_none_or(|n| n == layer.name());
@@ -182,6 +182,33 @@ pub fn prepare(
         // A layer generated for the first time asks every question, as `init` and `add` do.
         let first = locked.is_none_or(|l| l.src != layer.src);
         let mut asked = Vec::new();
+        let shared = &manifest.manifest().shared;
+        // In a terminal, every question of a layer's first generation is in one screen.
+        let mut given = layer.answers.clone();
+        let screen =
+            first && synced && !no_input && std::io::IsTerminal::is_terminal(&std::io::stdin());
+        if screen {
+            let mut known = shared.clone();
+            known.extend(given.clone());
+            let at = crate::ui::Context {
+                layers: layers.iter().map(|l| l.name()).collect(),
+                current: index,
+                template: [Some(spec.template.name.as_str()), version.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            };
+            let Some(filled) = crate::ui::ask(&spec, &known, &at).into_diagnostic()? else {
+                bail!("interrupted");
+            };
+            for (name, value) in filled {
+                if spec.questions[&name].default.as_ref() != Some(&value) {
+                    asked.push((name.clone(), value.clone()));
+                }
+                given.insert(name, value);
+            }
+        }
         let answers = loop {
             let mut prompted = false;
             let ask = |name: &str, q: &Question| {
@@ -197,9 +224,8 @@ pub fn prepare(
                 }
                 value
             };
-            let shared = &manifest.manifest().shared;
             let answers =
-                resolve::resolve_answers(&spec, &layer.answers, shared, first && synced, ask)?;
+                resolve::resolve_answers(&spec, &given, shared, first && synced && !screen, ask)?;
             if template::INTERRUPTED.load(Ordering::Relaxed) {
                 bail!("interrupted");
             }

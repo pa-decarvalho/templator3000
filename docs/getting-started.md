@@ -35,8 +35,21 @@ minor for `0.x`).
 
 ### See every question first
 
-In a terminal, `init` and `add` ask every question, its default filled in.
-Only an answer that differs from the default goes to the manifest: keep a
+In a terminal, `init` and `add` show every question in one screen, its
+default filled in. Change what you want, then Generate:
+
+| Key | Does |
+| --- | --- |
+| ↑ ↓, a click | choose a question |
+| Enter | edit it: a text, a choice, a list item by item; a yes/no flips |
+| ← → | the previous or next choice |
+| `r` | back to the default |
+| Tab | to the Cancel and Generate buttons (a click works too) |
+| Ctrl-S | generate |
+| Esc, Ctrl-C | cancel |
+
+A question shown or hidden by another's answer (`when`) follows it as you
+type, and `validate` is checked before the popup closes. Only an answer that differs from the default goes to the manifest: keep a
 default and the project follows the template's, when a new release changes
 it (`tpl3k set` freezes it). Without a terminal, or with `--no-input`, the
 defaults are taken. Later syncs ask only a new question without a default.
